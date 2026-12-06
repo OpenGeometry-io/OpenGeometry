@@ -140,11 +140,7 @@ pub(super) fn segment_cross_t2(
     let from_a2 = cross2(Pt2::new(a2.x - b1.x, a2.z - b1.z), s) / denom;
     let from_b2 = cross2(Pt2::new(a1.x - b2.x, a1.z - b2.z), r) / denom;
     if ta > r_end && from_a2 > r_end && tb > s_end && from_b2 > s_end {
-        let point = if ta <= from_a2 {
-            Pt2::new(a1.x + ta * r.x, a1.z + ta * r.z)
-        } else {
-            Pt2::new(a2.x - from_a2 * r.x, a2.z - from_a2 * r.z)
-        };
+        let point = split_point(a1, a2, r, ta, from_a2, eps);
         Some((point, ta, tb))
     } else {
         None
@@ -187,15 +183,22 @@ pub(super) fn point_on_edge_t(a: Pt2, b: Pt2, p: Pt2, eps: f64) -> Option<(Pt2, 
     if t <= end || from_b <= end {
         return None;
     }
-    let projected = if t <= from_b {
-        Pt2::new(a.x + t * rx, a.z + t * rz)
-    } else {
-        Pt2::new(b.x - from_b * rx, b.z - from_b * rz)
-    };
+    let projected = split_point(a, b, Pt2::new(rx, rz), t, from_b, eps);
     if (projected.x - p.x).hypot(projected.z - p.z) < eps {
         Some((projected, t))
     } else {
         None
+    }
+}
+
+fn split_point(a: Pt2, b: Pt2, direction: Pt2, t: f64, from_b: f64, eps: f64) -> Pt2 {
+    let point = Pt2::new(a.x + t * direction.x, a.z + t * direction.z);
+    // If forward interpolation rounds an admitted split into the far endpoint's
+    // weld radius, recompute from that endpoint using its independent parameter.
+    if (point.x - b.x).hypot(point.z - b.z) <= eps {
+        Pt2::new(b.x - from_b * direction.x, b.z - from_b * direction.z)
+    } else {
+        point
     }
 }
 

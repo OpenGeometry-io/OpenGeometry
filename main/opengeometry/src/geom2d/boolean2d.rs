@@ -198,8 +198,9 @@ fn subdivided_edges(edges: &[Edge2], eps: f64) -> Vec<Edge2> {
                 previous = point;
             }
         }
-        if (previous.x - eb.x).hypot(previous.z - eb.z) > eps {
-            split.push((previous, eb));
+        let end = Pt2::new(ea.x + (eb.x - ea.x), ea.z + (eb.z - ea.z));
+        if (previous.x - end.x).hypot(previous.z - end.z) > eps {
+            split.push((previous, end));
         }
     }
     split
