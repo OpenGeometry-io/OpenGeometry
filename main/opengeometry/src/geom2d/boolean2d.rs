@@ -176,35 +176,30 @@ fn subdivided_edges(edges: &[Edge2], eps: f64) -> Vec<Edge2> {
 
     let mut split: Vec<Edge2> = Vec::new();
     for (i, &(ea, eb)) in edges.iter().enumerate() {
-        let rx = eb.x - ea.x;
-        let rz = eb.z - ea.z;
-        let mut ts: Vec<f64> = vec![0.0, 1.0];
+        let mut cuts = Vec::new();
         for j in near.of(i) {
             let (fa, fb) = edges[j];
-            if let Some((_, ta, _)) = segment_cross_t2(ea, eb, fa, fb, eps) {
-                ts.push(ta);
+            if let Some((point, t, _)) = segment_cross_t2(ea, eb, fa, fb, eps) {
+                cuts.push((point, t));
             }
         }
         for v in near.of(i).flat_map(|j| [edges[j].0, edges[j].1]) {
-            if let Some(t) = point_on_edge_t(ea, eb, v, eps) {
-                ts.push(t);
+            if let Some(cut) = point_on_edge_t(ea, eb, v, eps) {
+                cuts.push(cut);
             }
         }
-        ts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        let mut prev = f64::NEG_INFINITY;
-        let mut clean: Vec<f64> = Vec::new();
-        for t in ts {
-            if t - prev > eps {
-                clean.push(t);
-                prev = t;
+        cuts.sort_by(|(_, a), (_, b)| a.total_cmp(b));
+        let mut previous = ea;
+        for (point, _) in cuts {
+            if (previous.x - point.x).hypot(previous.z - point.z) > eps
+                && (eb.x - point.x).hypot(eb.z - point.z) > eps
+            {
+                split.push((previous, point));
+                previous = point;
             }
         }
-        for w in clean.windows(2) {
-            let p0 = Pt2::new(ea.x + w[0] * rx, ea.z + w[0] * rz);
-            let p1 = Pt2::new(ea.x + w[1] * rx, ea.z + w[1] * rz);
-            if (p0.x - p1.x).hypot(p0.z - p1.z) > eps {
-                split.push((p0, p1));
-            }
+        if (previous.x - eb.x).hypot(previous.z - eb.z) > eps {
+            split.push((previous, eb));
         }
     }
     split

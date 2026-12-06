@@ -2,7 +2,9 @@ use super::{area, edges_of, hole, p, rectangle, regions, union, winding_regions,
 use crate::geom2d::boolean2d::{
     boolean_oriented_regions, regions_from_edges_by, PlanarBooleanOp, RegionBooleanError,
 };
-use crate::geom2d::poly2d::{crossing_margin, nearby_boxes, self_intersects2, signed_area2, Pt2};
+use crate::geom2d::poly2d::{
+    crossing_margin, nearby_boxes, self_intersects2, signed_area2, winding_number2, Pt2,
+};
 
 #[test]
 fn open_section_segment_partitions_a_classified_face() {
@@ -391,4 +393,30 @@ fn two_near_collinear_wall_pieces_unite_across_their_mitre() {
     assert!(overlap > 0.0 && overlap < 1.0e-7, "overlap {overlap}");
     assert!((union_area + overlap - first_area - second_area).abs() < 1.0e-9);
     assert!((remainder + overlap - first_area).abs() < 1.0e-9);
+}
+
+#[test]
+fn subtraction_keeps_a_split_near_the_end_of_a_long_edge() {
+    let subject = vec![vec![
+        p(0.0, 4.0),
+        p(4.0, 4.0),
+        p(4.0, 2.0),
+        p(7.0, 2.0),
+        p(7.0, 0.0),
+        p(0.0, 0.0),
+    ]];
+    let cut_height = 0.25;
+    for inset in [DEFAULT_EPS, 2.5 * DEFAULT_EPS] {
+        let cut_x = 4.0 - inset;
+        let cutter = hole(cut_x, 2.0, 8.0, 2.0 + cut_height);
+        let result = regions(&subject, &[cutter], PlanarBooleanOp::Subtraction);
+
+        assert_eq!(result.len(), 1);
+        assert!(result[0].holes.is_empty());
+        let boundary = &result[0].outer;
+        assert!(!self_intersects2(boundary, DEFAULT_EPS));
+        assert_eq!(winding_number2(p(4.0 - inset / 2.0, 2.125), boundary), 0);
+        assert_ne!(winding_number2(p(1.0, 2.125), boundary), 0);
+        assert!((signed_area2(boundary) - (22.0 - inset * cut_height)).abs() < 1.0e-10);
+    }
 }
