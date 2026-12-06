@@ -135,7 +135,6 @@ pub(super) fn segment_cross_t2(
     let qp = Pt2::new(b1.x - a1.x, b1.z - a1.z);
     let ta = cross2(qp, s) / denom;
     let tb = cross2(qp, r) / denom;
-    // Compute distances from both endpoints directly to preserve precision near either end.
     let (r_end, s_end) = (eps / r_len, eps / s_len);
     let from_a2 = cross2(Pt2::new(a2.x - b1.x, a2.z - b1.z), s) / denom;
     let from_b2 = cross2(Pt2::new(a1.x - b2.x, a1.z - b2.z), r) / denom;
@@ -193,8 +192,6 @@ pub(super) fn point_on_edge_t(a: Pt2, b: Pt2, p: Pt2, eps: f64) -> Option<(Pt2, 
 
 fn split_point(a: Pt2, b: Pt2, direction: Pt2, t: f64, from_b: f64, eps: f64) -> Pt2 {
     let point = Pt2::new(a.x + t * direction.x, a.z + t * direction.z);
-    // If forward interpolation rounds an admitted split into the far endpoint's
-    // weld radius, recompute from that endpoint using its independent parameter.
     if (point.x - b.x).hypot(point.z - b.z) <= eps {
         Pt2::new(b.x - from_b * direction.x, b.z - from_b * direction.z)
     } else {
