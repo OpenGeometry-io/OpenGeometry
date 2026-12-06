@@ -1,6 +1,7 @@
 use super::{area, edges_of, hole, p, rectangle, regions, union, winding_regions, DEFAULT_EPS};
 use crate::geom2d::boolean2d::{
-    boolean_oriented_regions, regions_from_edges_by, PlanarBooleanOp, RegionBooleanError,
+    boolean_oriented_regions, recovered_ring_is_simple, regions_from_edges_by, PlanarBooleanOp,
+    RegionBooleanError,
 };
 use crate::geom2d::poly2d::{
     crossing_margin, nearby_boxes, self_intersects2, signed_area2, winding_number2, Pt2,
@@ -467,4 +468,37 @@ fn intersect_shallow_strip_with_oblique_clip() {
     assert!(result[0].holes.is_empty());
     let expected_area = 8.0e-6 - (49.0 / 132.0) * 1.0e-6;
     assert!((area(&result) - expected_area).abs() < 1.0e-12);
+}
+
+#[test]
+fn recovered_loop_requires_simple_boundary() {
+    let ring = |points: &[(f64, f64)]| points.iter().map(|&(x, z)| p(x, z)).collect::<Vec<_>>();
+    let repeated = ring(&[
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (1.0, 1.0),
+        (0.0, 1.0),
+        (0.0, 0.0),
+        (-1.0, 0.0),
+        (-1.0, -1.0),
+        (0.0, -1.0),
+    ]);
+    let touching = ring(&[(0.0, 0.0), (3.0, 0.0), (3.0, 2.0), (1.0, 0.0), (0.0, 2.0)]);
+    let backtracking = ring(&[(0.0, 0.0), (3.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)]);
+    let overlap = ring(&[
+        (0.0, 0.0),
+        (4.0, 0.0),
+        (4.0, 2.0),
+        (1.0, 2.0),
+        (1.0, 0.0),
+        (3.0, 0.0),
+        (3.0, 1.0),
+        (0.0, 1.0),
+    ]);
+    let collinear = ring(&[(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)]);
+    assert!(recovered_ring_is_simple(&collinear));
+    assert!(!recovered_ring_is_simple(&repeated));
+    assert!(!recovered_ring_is_simple(&touching));
+    assert!(!recovered_ring_is_simple(&backtracking));
+    assert!(!recovered_ring_is_simple(&overlap));
 }

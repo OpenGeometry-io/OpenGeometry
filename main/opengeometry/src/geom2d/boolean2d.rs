@@ -1,6 +1,6 @@
 use super::poly2d::{
     cross2, crossing_margin, dedupe_ring, dot2, edge_box, nearby_boxes, point_on_edge_t,
-    ring_inside2, segment_cross_t2, self_intersects2, signed_area2, winding_number2, Edge2, Pt2,
+    ring_inside2, segment_cross_t2, signed_area2, winding_number2, Edge2, Pt2,
 };
 use crate::brep::GeometryError;
 
@@ -170,7 +170,7 @@ fn winding_regions_by(
                 && regions.iter().all(|region| {
                     std::iter::once(&region.outer)
                         .chain(&region.holes)
-                        .all(|ring| !self_intersects2(ring, f64::EPSILON))
+                        .all(|ring| recovered_ring_is_simple(ring))
                 }) =>
         {
             Ok(regions)
@@ -200,6 +200,50 @@ fn trace_regions(
 
     let raw_loops = boundary_loops(&boundary, eps)?;
     nested_regions(raw_loops, eps)
+}
+
+pub(super) fn recovered_ring_is_simple(ring: &[Pt2]) -> bool {
+    let edges = ring
+        .iter()
+        .copied()
+        .zip(ring.iter().copied().cycle().skip(1))
+        .collect::<Vec<_>>();
+    let boxes = edges.iter().map(|&edge| edge_box(edge)).collect::<Vec<_>>();
+    let nearby = nearby_boxes(&boxes, 0.0);
+    let difference = |to: Pt2, from: Pt2| Pt2::new(to.x - from.x, to.z - from.z);
+    let straddle = |(a, b): Edge2, (c, d): Edge2| {
+        let direction = difference(b, a);
+        let left = cross2(direction, difference(c, a));
+        let right = cross2(direction, difference(d, a));
+        left <= 0.0 && right >= 0.0 || left >= 0.0 && right <= 0.0
+    };
+
+    edges.iter().enumerate().all(|(index, &(a, b))| {
+        let next = (index + 1) % edges.len();
+        let toward_previous = difference(a, b);
+        let toward_next = difference(edges[next].1, b);
+        if dot2(toward_previous, toward_previous) == 0.0
+            || (cross2(toward_previous, toward_next) == 0.0
+                && dot2(toward_previous, toward_next) > 0.0)
+        {
+            return false;
+        }
+
+        nearby
+            .of(index)
+            .filter(|&other| {
+                other > index
+                    && other != next
+                    && (other + 1) % edges.len() != index
+                    && boxes[index][0] <= boxes[other][1]
+                    && boxes[other][0] <= boxes[index][1]
+                    && boxes[index][2] <= boxes[other][3]
+                    && boxes[other][2] <= boxes[index][3]
+            })
+            .all(|other| {
+                !straddle(edges[index], edges[other]) || !straddle(edges[other], edges[index])
+            })
+    })
 }
 
 fn subdivided_edges(edges: &[Edge2], eps: f64) -> Vec<Edge2> {
