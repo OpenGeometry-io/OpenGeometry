@@ -1,6 +1,6 @@
 use super::poly2d::{
     cross2, crossing_margin, dedupe_ring, dot2, edge_box, nearby_boxes, point_on_edge_t,
-    ring_inside2, segment_cross_t2, signed_area2, winding_number2, Edge2, Pt2,
+    ring_inside2, segment_cross_t2, self_intersects2, signed_area2, winding_number2, Edge2, Pt2,
 };
 use crate::brep::GeometryError;
 
@@ -122,7 +122,7 @@ pub(crate) fn boolean_oriented_regions(
             .map(|(ring, _)| winding_number2(point, ring))
             .sum::<i32>()
     };
-    winding_regions_by(&contours, eps, |point| {
+    winding_regions_by(&contours, operation, eps, |point| {
         let in_a = winding(point, a, &a_spans) != 0;
         let in_b = winding(point, b, &b_spans) != 0;
         match operation {
@@ -135,6 +135,7 @@ pub(crate) fn boolean_oriented_regions(
 
 fn winding_regions_by(
     polys: &[Vec<Pt2>],
+    operation: PlanarBooleanOp,
     eps: f64,
     filled: impl Fn(Pt2) -> bool,
 ) -> Result<Vec<RingRegion>, RegionBooleanError> {
@@ -149,7 +150,33 @@ fn winding_regions_by(
             }
         }
     }
-    regions_from_edges_by(&edges, eps, filled)
+    let split = subdivided_edges(&edges, eps);
+    let result = trace_regions(&split, eps, &filled, |_, _| eps);
+    if !matches!(
+        operation,
+        PlanarBooleanOp::Subtraction | PlanarBooleanOp::Intersection
+    ) || !matches!(result, Err(RegionBooleanError::OpenBoundary))
+    {
+        return result;
+    }
+
+    let recovered = trace_regions(&split, eps, filled, |middle, length| {
+        let scale = middle.x.abs().max(middle.z.abs()).max(length).max(1.0);
+        (32.0 * f64::EPSILON * scale).min(eps)
+    });
+    match recovered {
+        Ok(regions)
+            if !regions.is_empty()
+                && regions.iter().all(|region| {
+                    std::iter::once(&region.outer)
+                        .chain(&region.holes)
+                        .all(|ring| !self_intersects2(ring, f64::EPSILON))
+                }) =>
+        {
+            Ok(regions)
+        }
+        _ => result,
+    }
 }
 
 pub(crate) fn regions_from_edges_by(
@@ -157,11 +184,16 @@ pub(crate) fn regions_from_edges_by(
     eps: f64,
     filled: impl Fn(Pt2) -> bool,
 ) -> Result<Vec<RingRegion>, RegionBooleanError> {
-    if edges.is_empty() {
-        return Ok(Vec::new());
-    }
-    let split = subdivided_edges(edges, eps);
-    let boundary = welded_boundary(boundary_edges(&split, eps, filled), eps);
+    trace_regions(&subdivided_edges(edges, eps), eps, filled, |_, _| eps)
+}
+
+fn trace_regions(
+    split: &[Edge2],
+    eps: f64,
+    filled: impl Fn(Pt2) -> bool,
+    coincidence_cutoff: impl Fn(Pt2, f64) -> f64,
+) -> Result<Vec<RingRegion>, RegionBooleanError> {
+    let boundary = welded_boundary(boundary_edges(split, eps, filled, coincidence_cutoff), eps);
     if boundary.edges.is_empty() {
         return Ok(Vec::new());
     }
@@ -206,7 +238,12 @@ fn subdivided_edges(edges: &[Edge2], eps: f64) -> Vec<Edge2> {
     split
 }
 
-fn boundary_edges(split: &[Edge2], eps: f64, filled: impl Fn(Pt2) -> bool) -> Vec<Edge2> {
+fn boundary_edges(
+    split: &[Edge2],
+    eps: f64,
+    filled: impl Fn(Pt2) -> bool,
+    coincidence_cutoff: impl Fn(Pt2, f64) -> f64,
+) -> Vec<Edge2> {
     let mut boundary: Vec<Edge2> = Vec::new();
     let boxes = split.iter().map(|&edge| edge_box(edge)).collect::<Vec<_>>();
     let most = 1.0e-4;
@@ -225,7 +262,8 @@ fn boundary_edges(split: &[Edge2], eps: f64, filled: impl Fn(Pt2) -> bool) -> Ve
         let mut nearby = near.of(index).collect::<Vec<_>>();
         nearby.insert(nearby.partition_point(|&other| other < index), index);
         let nearby = nearby.iter().map(|&other| split[other]).collect::<Vec<_>>();
-        let probe = probe_reach(Pt2::new(mx, mz), len, most, &nearby, eps);
+        let middle = Pt2::new(mx, mz);
+        let probe = probe_reach(middle, len, most, &nearby, coincidence_cutoff(middle, len));
         let left = filled(Pt2::new(mx + nx * probe, mz + nz * probe));
         let right = filled(Pt2::new(mx - nx * probe, mz - nz * probe));
         if left == right {
