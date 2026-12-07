@@ -1,7 +1,33 @@
 use crate::brep::{
-    plane_boundary, unit, Builder, Frame3, GeometryError, Orientation, SurfaceGeometry,
+    plane_boundary, unit, BrepEnvelope, Builder, BuiltFaceId, Frame3, GeometryError, Orientation,
+    SurfaceGeometry,
 };
 use crate::math::{cross, norm, sub};
+
+pub(crate) struct ExtrusionCaps {
+    pub(crate) bottom: BuiltFaceId,
+    pub(crate) top: BuiltFaceId,
+}
+
+pub(crate) struct ExtrusionRingFaces {
+    pub(crate) direction: Orientation,
+    pub(crate) faces: Vec<BuiltFaceId>,
+}
+
+impl ExtrusionRingFaces {
+    pub(super) fn new(count: usize, reversed: bool) -> Self {
+        Self {
+            direction: if reversed {
+                Orientation::Reverse
+            } else {
+                Orientation::Forward
+            },
+            faces: Vec::with_capacity(count),
+        }
+    }
+}
+
+pub(crate) type ExtrusionBuild = (BrepEnvelope, ExtrusionCaps, Vec<ExtrusionRingFaces>);
 
 pub(super) struct ExtrudedLoop {
     pub(super) bottom_vertices: Vec<u32>,
@@ -28,7 +54,7 @@ pub(super) fn add_plane_side(
     builder: &mut Builder,
     profile: &ExtrudedLoop,
     side: &SideFace,
-) -> Result<(), GeometryError> {
+) -> Result<BuiltFaceId, GeometryError> {
     let &SideFace {
         frame,
         height,
@@ -78,7 +104,7 @@ pub(super) fn add_plane_side(
     .into_iter()
     .map(|(edge, from, to, sense)| plane_boundary(builder, side_frame, edge, from, to, sense))
     .collect::<Result<Vec<_>, _>>()?;
-    builder.face(
+    builder.face_id(
         &format!("side-{loop_index}-{index}"),
         SurfaceGeometry::Plane { frame: side_frame },
         [[-g, norm(sub(destination, origin)) + g], [-g, height + g]],

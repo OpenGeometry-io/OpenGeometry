@@ -11,7 +11,7 @@ import type { CurvedRegion2D, OffsetPath2D, OffsetRegion, RegionOperation } from
 import type { StepExport, StepExportReport } from '../dto/step-export';
 import { OGError } from '../errors';
 
-type Fields = Record<string, unknown>;
+export type Fields = Record<string, unknown>;
 type Check<T> = (value: unknown) => value is T;
 type ChangePacket = { changesJson: string; matrices: Float64Array };
 type StepGlue = { text: string; reportJson: string };
@@ -97,7 +97,7 @@ export function decodeCurvedRegions(text: string, call: string): CurvedRegion2D[
   return decode(text, call, 'curved regions', (value): value is CurvedRegion2D[] => isList(value, isCurvedRegion));
 }
 
-function decode<T>(text: string, call: string, payload: string, check: Check<T>): T {
+export function decode<T>(text: string, call: string, payload: string, check: Check<T>): T {
   return checked(parsed(text), call, payload, check);
 }
 
@@ -179,15 +179,15 @@ function ogIdOf(value: unknown, call: string, role: string): string {
   throw new OGError('InvalidParameter', call, `${role} must be a body`);
 }
 
-function isFields(value: unknown): value is Fields {
+export function isFields(value: unknown): value is Fields {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isString(value: unknown): value is string {
+export function isString(value: unknown): value is string {
   return typeof value === 'string';
 }
 
-function isNumber(value: unknown): value is number {
+export function isNumber(value: unknown): value is number {
   return typeof value === 'number';
 }
 
@@ -253,7 +253,7 @@ function isStepReport(value: unknown): value is StepExportReport {
     && Array.isArray(value['bodies']) && Array.isArray(value['skipped']);
 }
 
-function isList(value: unknown, check: (item: unknown) => boolean): boolean {
+export function isList(value: unknown, check: (item: unknown) => boolean): value is unknown[] {
   return Array.isArray(value) && value.every(check);
 }
 

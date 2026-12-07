@@ -122,8 +122,8 @@ test('a short shared edge near the end of a long boundary closes the union', () 
   const united = OpenGeometry.booleanRegions2D([long], [besideItsEnd], 'union');
 
   assert.equal(united.length, 1);
-  assert.equal(united[0].outer.length, 8);
-  assert.equal(united[0].holes.length, 0);
+  assert.equal(united[0]?.outer.length, 8);
+  assert.equal(united[0]?.holes.length, 0);
   assert(Math.abs(area(united) - (1000 + (1000.5 - 999.9995))) < 1e-9);
 });
 

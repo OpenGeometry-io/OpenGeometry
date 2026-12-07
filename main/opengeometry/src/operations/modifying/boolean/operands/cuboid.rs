@@ -16,17 +16,21 @@ pub(crate) struct BoxInput<'a> {
 pub(crate) type GridPoint = [usize; 3];
 
 pub(crate) fn source(input: &BoxInput<'_>, face: usize) -> FaceSource {
-    let authored = &input.brep.topology.faces[face];
+    rectilinear_face_source(input.brep, face as u32)
+}
+
+pub(crate) fn rectilinear_face_source(brep: &BrepEnvelope, face: u32) -> FaceSource {
+    let authored = &brep.topology.faces[face as usize];
     if matches!(authored.provenance.role, FaceRole::Preserved)
         && authored.provenance.sources.len() == 1
     {
         return authored.provenance.sources[0].clone();
     }
     FaceSource {
-        entity: input.brep.id.clone(),
-        body: input.brep.id.clone(),
+        entity: brep.id.clone(),
+        body: brep.id.clone(),
         key: authored.key.clone(),
-        face: face as u32,
+        face,
     }
 }
 

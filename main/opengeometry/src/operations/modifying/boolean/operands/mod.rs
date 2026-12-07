@@ -10,7 +10,8 @@ mod torus;
 pub(super) use compare::required_id;
 pub(super) use conic::{conic_radius_at, full_conic_section, ConicSectionInput};
 pub(super) use cuboid::{
-    containing_faces, coverage, full_box, rectilinear_input, source, BoxInput, GridPoint,
+    containing_faces, coverage, full_box, rectilinear_face_source, rectilinear_input, source,
+    BoxInput, GridPoint,
 };
 pub(super) use cylinder::{full_cylinder, CylinderInput};
 pub(super) use planar::all_planar;
