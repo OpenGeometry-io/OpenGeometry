@@ -147,7 +147,7 @@ If the target's shape is shared, pass `{ instances: 'all' }` to cut every instan
 
 ## Trace result faces to their operands
 
-`operateWithLineage` performs the Boolean once and returns a receipt for the committed result when the selected operation supports lineage. Each face lists its exact stock or tool contributors and their native roles. Tools use zero-based slots in the caller's order.
+`operateWithLineage` performs the Boolean once and returns a receipt for the committed result when the selected operation supports lineage. Each face lists the stock or tool contributors and their native roles that the kernel could trace. When a face has `unresolved: true`, its origins may be incomplete or empty. Tools use zero-based slots in the caller's order.
 
 ```ts
 import { OG_OPERATION_SUBTRACT, type BooleanFaceRef, type Solid } from 'opengeometry';
@@ -167,4 +167,4 @@ export function cutOpening(wall: Solid, cutter: Solid): BooleanFaceRef[] {
 }
 ```
 
-`isCurrent()` checks that the original output occurrence and its result revision are still live in the same graph. The receipt keeps historical face evidence if a source changes or is disposed. Call `isSourceCurrent({ tool: 0 })` before using a stored face ID or key to read the live cutter. When the Boolean succeeds and lineage is unavailable, `receipt` is null and `unavailable` gives the reason. A failed Boolean throws the usual operation error.
+`isCurrent()` checks that the original output occurrence and its result revision are still live in the same graph. Before using a stored face ID or key to read the live cutter, call `isSourceCurrent({ tool: 0 })`. This checks that the output is current and that the cutter still matches the occurrence, shape and shape revision recorded in the receipt. The receipt keeps historical face evidence if a source changes or is disposed. When the Boolean succeeds and lineage is unavailable, `receipt` is null and `unavailable` gives the reason. A failed Boolean throws the usual operation error.
