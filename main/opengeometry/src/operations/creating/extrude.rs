@@ -35,7 +35,6 @@ pub(crate) fn build_with_faces(
     let mut frame = profile_frame(&outer, accuracy.geometric)?;
     check_lines(&outer, frame, accuracy.geometric)?;
     check_holes(&outer, &holes, frame, accuracy)?;
-    let original_origin = frame.origin;
     if distance < 0.0 {
         frame.origin = add(frame.origin, scale(frame.z, distance));
     }
@@ -44,7 +43,6 @@ pub(crate) fn build_with_faces(
         &outer,
         &holes,
         frame,
-        original_origin,
         distance.abs(),
         accuracy,
         record_sides,
@@ -79,7 +77,6 @@ fn build_profile_solid(
     outer: &ProfileLoop,
     holes: &[ProfileLoop],
     frame: Frame3,
-    original_origin: Point3,
     height: f64,
     accuracy: Accuracy,
     record_sides: bool,
@@ -91,12 +88,15 @@ fn build_profile_solid(
             (brep, primitives::ExtrusionCaps { bottom, top }, Vec::new())
         }
         (
-            ProfileLoop::Circle { radius, .. },
+            ProfileLoop::Circle {
+                frame: outer_frame,
+                radius,
+            },
             [ProfileLoop::Circle {
                 frame: inner_frame,
                 radius: inner_radius,
             }],
-        ) if norm(sub(inner_frame.origin, original_origin)) <= 4.0 * accuracy.geometric => {
+        ) if norm(sub(inner_frame.origin, outer_frame.origin)) <= 4.0 * accuracy.geometric => {
             let (brep, caps) = primitives::cylinder_with_circular_hole_with_caps(
                 id,
                 frame,
