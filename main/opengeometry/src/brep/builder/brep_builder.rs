@@ -8,6 +8,9 @@ use crate::brep::topology::{
 };
 use crate::math::{Interval, Point3};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct BuiltFaceId(pub(crate) u32);
+
 pub(crate) struct Use {
     pub(super) edge: u32,
     pub(super) from: u32,
@@ -136,7 +139,16 @@ impl Builder {
         bounds: [[f64; 2]; 2],
         uses: Vec<Use>,
     ) -> Result<(), GeometryError> {
-        self.face_with_holes(key, surface, bounds, uses, Vec::new())
+        self.face_id(key, surface, bounds, uses).map(|_| ())
+    }
+    pub(crate) fn face_id(
+        &mut self,
+        key: &str,
+        surface: SurfaceGeometry,
+        bounds: [[f64; 2]; 2],
+        uses: Vec<Use>,
+    ) -> Result<BuiltFaceId, GeometryError> {
+        self.face_with_holes_id(key, surface, bounds, uses, Vec::new())
     }
     pub(crate) fn face_with_holes(
         &mut self,
@@ -146,6 +158,17 @@ impl Builder {
         outer_uses: Vec<Use>,
         hole_uses: Vec<Vec<Use>>,
     ) -> Result<(), GeometryError> {
+        self.face_with_holes_id(key, surface, bounds, outer_uses, hole_uses)
+            .map(|_| ())
+    }
+    pub(crate) fn face_with_holes_id(
+        &mut self,
+        key: &str,
+        surface: SurfaceGeometry,
+        bounds: [[f64; 2]; 2],
+        outer_uses: Vec<Use>,
+        hole_uses: Vec<Vec<Use>>,
+    ) -> Result<BuiltFaceId, GeometryError> {
         let surface_id = self.brep.geometry.surfaces.len() as u32;
         self.brep.geometry.surfaces.push(surface);
         let face = self.brep.topology.faces.len() as u32;
@@ -180,7 +203,7 @@ impl Builder {
                 reversed: false,
             },
         });
-        Ok(())
+        Ok(BuiltFaceId(face))
     }
     pub(crate) fn finish_solid(mut self) -> Result<BrepEnvelope, GeometryError> {
         let faces = (0..self.brep.topology.faces.len() as u32).collect();

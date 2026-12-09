@@ -69,7 +69,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.examples.json && tsc --noEmit -p tsconfig.tests.json && tsc --noEmit -p tsconfig.scripts.json",
     "test": "cargo test --manifest-path opengeometry/Cargo.toml",
     "test:wasm": "cd opengeometry && wasm-pack test --node",
-    "test:bindings": "node scripts/test/bindings.test.mjs",
+    "test:bindings": "node --test scripts/test/*.test.mjs",
     "test:node": "node --test 'opengeometry-three/tests/node/*.test.mjs' 'scripts/check/*.test.mjs' 'scripts/bench/*.test.mjs' 'scripts/build/*.test.mjs'",
     "test:performance": "node --max-old-space-size=512 scripts/bench/performance.mjs --check",
     "test:browser": "playwright test",

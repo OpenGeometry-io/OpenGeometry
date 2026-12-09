@@ -66,6 +66,28 @@ console.log(base.getReport()?.report.operation);
 
 Changes the solid in place. A refused call throws and leaves the solid as it was.
 
+## operateWithLineage
+
+`operateWithLineage(kind: BooleanOperation, options: { tools: readonly Solid[]; instances?: 'all' }): BooleanLineageResult`
+
+Changes the solid in place and returns a `BooleanLineageReceipt` when the operation supports lineage. `BooleanOperation` is `'Union'`, `'Subtract'` or `'Intersect'`. If the operation succeeds without lineage, `receipt` is `null` and `unavailable` contains a `BooleanLineageUnavailable` reason. A refused operation throws.
+
+- Each `BooleanLineageInput` records the source occurrence and the mapped boundary representation. A `BooleanOperandSlot` identifies the stock or a tool by its index in `tools`.
+- Each `BooleanLineageFace` identifies an output face and contains its traceable source origins. If `unresolved` is true, those origins may be incomplete or empty. A `BooleanLineageOrigin` records the source slot, the authored and mapped `BooleanFaceRef`, and the first and latest `BooleanFaceRole`.
+- `BooleanShapeRevision` identifies a shape and its revision. `BooleanOccurrenceRevision` adds the occurrence ID, handle and generation. Use `isCurrent()` to check that the recorded output occurrence and its shape revision are still live in the same runtime. `isSourceCurrent(slot)` also requires the recorded source occurrence, shape and revision to still match.
+
+See [Trace result faces to their operands](/opengeometry/guides/booleans#trace-result-faces-to-their-operands).
+
+## createExtrusionWithReceipt
+
+`static createExtrusionWithReceipt(params: { profile: Wire; holes?: readonly Wire[]; distance: number }, options?: BodyOptions): { solid: Solid; receipt: ExtrusionReceipt }`
+
+Creates a solid and returns an `ExtrusionReceipt` with the shape revision, start and end cap IDs, and one `ExtrusionRingReceipt` for the profile and each hole, in input order. `startCap` is on the input plane, even for a negative extrusion distance.
+
+Each ring records its wire and an ordered list of `ExtrusionSourceUse` entries. `ExtrusionSides` maps each source use to a side-face ID and records whether the builder reversed the ring. Whole-circle rings report `CircleUnavailable`. Use `isCurrent()` to check the original output and wire occurrences before reusing the IDs.
+
+See [Read the faces created by an extrusion](/opengeometry/guides/extrude#read-the-faces-created-by-an-extrusion).
+
 ## getReport
 
 `getReport(): ShapeReport | null`

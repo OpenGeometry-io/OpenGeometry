@@ -1,9 +1,15 @@
 use super::holes::{check_annular, check_circle_hole, check_layout};
 use super::profile::{check_lines, edges, profile_frame, ProfileLoop};
-use crate::brep::{Accuracy, BrepEnvelope, Frame3};
+use crate::brep::{Accuracy, BrepEnvelope, BuiltFaceId, Frame3};
 use crate::math::{add, cross, dot, norm, scale, sub, Point3};
 use crate::operations::{invalid, OperationError};
 use crate::primitives;
+
+pub(crate) struct ExtrusionFaces {
+    pub(crate) start_cap: BuiltFaceId,
+    pub(crate) end_cap: BuiltFaceId,
+    pub(crate) rings: Vec<Option<primitives::ExtrusionRingFaces>>,
+}
 
 pub(crate) fn build(
     id: String,
@@ -12,29 +18,95 @@ pub(crate) fn build(
     distance: f64,
     accuracy: Accuracy,
 ) -> Result<BrepEnvelope, OperationError> {
+    build_with_faces(id, outer, holes, distance, accuracy, false).map(|(brep, _)| brep)
+}
+
+pub(crate) fn build_with_faces(
+    id: String,
+    outer: ProfileLoop,
+    holes: Vec<ProfileLoop>,
+    distance: f64,
+    accuracy: Accuracy,
+    record_sides: bool,
+) -> Result<(BrepEnvelope, ExtrusionFaces), OperationError> {
     if !distance.is_finite() || distance.abs() <= 4.0 * accuracy.geometric {
         return Err(invalid("extrusion distance is below geometric resolution"));
     }
     let mut frame = profile_frame(&outer, accuracy.geometric)?;
     check_lines(&outer, frame, accuracy.geometric)?;
     check_holes(&outer, &holes, frame, accuracy)?;
-    let original_origin = frame.origin;
     if distance < 0.0 {
         frame.origin = add(frame.origin, scale(frame.z, distance));
     }
-    let height = distance.abs();
-    let result = match (&outer, holes.as_slice()) {
+    let (brep, caps, sides) = build_profile_solid(
+        id,
+        &outer,
+        &holes,
+        frame,
+        distance.abs(),
+        accuracy,
+        record_sides,
+    )?;
+
+    let mut faces = ExtrusionFaces {
+        start_cap: caps.bottom,
+        end_cap: caps.top,
+        rings: Vec::new(),
+    };
+    if distance < 0.0 {
+        std::mem::swap(&mut faces.start_cap, &mut faces.end_cap);
+    }
+    if record_sides {
+        let mut sides = sides.into_iter();
+        faces.rings = std::iter::once(&outer)
+            .chain(&holes)
+            .map(|profile| {
+                let ring = sides.next();
+                match profile {
+                    ProfileLoop::Circle { .. } => None,
+                    _ => ring,
+                }
+            })
+            .collect();
+    }
+    Ok((brep, faces))
+}
+
+fn build_profile_solid(
+    id: String,
+    outer: &ProfileLoop,
+    holes: &[ProfileLoop],
+    frame: Frame3,
+    height: f64,
+    accuracy: Accuracy,
+    record_sides: bool,
+) -> Result<primitives::ExtrusionBuild, OperationError> {
+    Ok(match (outer, holes) {
         (ProfileLoop::Circle { radius, .. }, []) => {
-            primitives::cylinder(id, frame, *radius, height, accuracy)?
+            let (brep, bottom, top) =
+                primitives::cylinder_with_caps(id, frame, *radius, height, accuracy)?;
+            (brep, primitives::ExtrusionCaps { bottom, top }, Vec::new())
         }
         (
-            ProfileLoop::Circle { radius, .. },
+            ProfileLoop::Circle {
+                frame: outer_frame,
+                radius,
+            },
             [ProfileLoop::Circle {
                 frame: inner_frame,
                 radius: inner_radius,
             }],
-        ) if norm(sub(inner_frame.origin, original_origin)) <= 4.0 * accuracy.geometric => {
-            primitives::annular_cylinder(id, frame, *inner_radius, *radius, height, accuracy)?
+        ) if norm(sub(inner_frame.origin, outer_frame.origin)) <= 4.0 * accuracy.geometric => {
+            let (brep, caps) = primitives::cylinder_with_circular_hole_with_caps(
+                id,
+                frame,
+                frame,
+                *inner_radius,
+                *radius,
+                height,
+                accuracy,
+            )?;
+            (brep, caps, Vec::new())
         }
         (ProfileLoop::Lines(outer_points), _)
             if holes
@@ -50,7 +122,7 @@ pub(crate) fn build(
                     })
                     .collect()
             };
-            primitives::linear_extrusion(
+            primitives::linear_extrusion_with_faces(
                 id,
                 frame,
                 mapped(outer_points),
@@ -63,18 +135,19 @@ pub(crate) fn build(
                     .collect(),
                 height,
                 accuracy,
+                record_sides,
             )?
         }
-        _ => primitives::arc_edged_extrusion_with_holes(
+        _ => primitives::arc_edged_extrusion_with_faces(
             id,
             frame,
-            edges(&outer, frame),
+            edges(outer, frame),
             holes.iter().map(|hole| edges(hole, frame)).collect(),
             height,
             accuracy,
+            record_sides,
         )?,
-    };
-    Ok(result)
+    })
 }
 
 fn check_holes(

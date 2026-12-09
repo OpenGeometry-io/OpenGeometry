@@ -10,6 +10,7 @@ mod shapes;
 use crate::bindings::{errors, panic, params};
 use crate::brep::{Accuracy, BodyType, BrepEnvelope};
 use crate::world_graph::{ChangeSet, CopyOptions, CreateOptions, GraphError, MarkId, WorldGraph};
+use js_sys::Object;
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -49,6 +50,7 @@ fn check_copy(options: &CopyOptions) -> Result<(), GraphError> {
 #[wasm_bindgen]
 pub struct OGWorldGraph {
     inner: WorldGraph,
+    extrusion_receipt_scope: RefCell<Option<Object>>,
     marks: BTreeMap<u32, MarkId>,
     next_mark: u32,
     body_types: RefCell<BTreeMap<String, (Weak<BrepEnvelope>, BodyType)>>,
@@ -65,6 +67,7 @@ impl OGWorldGraph {
         let inner = WorldGraph::new(accuracy).map_err(errors::json)?;
         Ok(Self {
             inner,
+            extrusion_receipt_scope: RefCell::new(None),
             marks: BTreeMap::new(),
             next_mark: 0,
             body_types: RefCell::new(BTreeMap::new()),

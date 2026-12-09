@@ -7,6 +7,14 @@ export { Solid } from './src/bodies/solid';
 export { Sheet } from './src/bodies/sheet';
 export type { BodyEventMap } from './src/bodies/body';
 export type { PointClassification } from './src/bodies/node-methods';
+export type {
+  BooleanFaceRef, BooleanFaceRole, BooleanLineageFace, BooleanLineageInput, BooleanLineageOrigin,
+  BooleanLineageReceipt, BooleanLineageResult, BooleanLineageUnavailable, BooleanOperandSlot,
+  BooleanOccurrenceRevision, BooleanOperation, BooleanShapeRevision,
+} from './src/dto/boolean-lineage';
+export type {
+  ExtrusionReceipt, ExtrusionRingReceipt, ExtrusionSides, ExtrusionSourceUse,
+} from './src/dto/extrusion-receipt';
 export type { Measure, Validity } from './src/dto/measure';
 export type { MirrorPlane } from './src/dto/mirror';
 export { OGError } from './src/errors';
