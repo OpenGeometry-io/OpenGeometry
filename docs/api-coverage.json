@@ -45,6 +45,86 @@
     "page": "opengeometry/api/body"
   },
   {
+    "export": "BooleanFaceRef",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "BooleanFaceRole",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "BooleanLineageFace",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "BooleanLineageInput",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "BooleanLineageOrigin",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "BooleanLineageReceipt",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "BooleanLineageResult",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "BooleanLineageUnavailable",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "BooleanOperandSlot",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "BooleanOccurrenceRevision",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "BooleanOperation",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "BooleanShapeRevision",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "ExtrusionReceipt",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "ExtrusionRingReceipt",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "ExtrusionSides",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
+    "export": "ExtrusionSourceUse",
+    "kind": "type",
+    "page": "opengeometry/api/solid"
+  },
+  {
     "export": "Measure",
     "kind": "type",
     "page": "opengeometry/api/body"

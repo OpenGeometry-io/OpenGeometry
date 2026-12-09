@@ -155,11 +155,15 @@ import { OG_OPERATION_SUBTRACT, type BooleanFaceRef, type Solid } from 'opengeom
 export function cutOpening(wall: Solid, cutter: Solid): BooleanFaceRef[] {
   const { receipt } = wall.operateWithLineage(OG_OPERATION_SUBTRACT, { tools: [cutter] });
   if (!receipt?.isCurrent()) return [];
-  return receipt.faces.filter(({ origins, unresolved }) =>
-    !unresolved && origins.some(({ slot, introduced }) =>
-      slot !== 'stock' && slot.tool === 0 && introduced === 'Cut',
-    ),
-  ).map(({ face }) => face);
+  return receipt.faces
+    .filter(
+      ({ origins, unresolved }) =>
+        !unresolved &&
+        origins.some(
+          ({ slot, introduced }) => slot !== 'stock' && slot.tool === 0 && introduced === 'Cut',
+        ),
+    )
+    .map(({ face }) => face);
 }
 ```
 
