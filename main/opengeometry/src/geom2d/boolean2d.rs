@@ -122,7 +122,7 @@ pub(crate) fn boolean_oriented_regions(
             .map(|(ring, _)| winding_number2(point, ring))
             .sum::<i32>()
     };
-    winding_regions_by(&contours, operation, eps, |point| {
+    winding_regions_by(&contours, eps, |point| {
         let in_a = winding(point, a, &a_spans) != 0;
         let in_b = winding(point, b, &b_spans) != 0;
         match operation {
@@ -135,7 +135,6 @@ pub(crate) fn boolean_oriented_regions(
 
 fn winding_regions_by(
     polys: &[Vec<Pt2>],
-    operation: PlanarBooleanOp,
     eps: f64,
     filled: impl Fn(Pt2) -> bool,
 ) -> Result<Vec<RingRegion>, RegionBooleanError> {
@@ -152,11 +151,7 @@ fn winding_regions_by(
     }
     let split = subdivided_edges(&edges, eps);
     let result = trace_regions(&split, eps, &filled, |_, _| eps);
-    if !matches!(
-        operation,
-        PlanarBooleanOp::Subtraction | PlanarBooleanOp::Intersection
-    ) || !matches!(result, Err(RegionBooleanError::OpenBoundary))
-    {
+    if !matches!(result, Err(RegionBooleanError::OpenBoundary)) {
         return result;
     }
 

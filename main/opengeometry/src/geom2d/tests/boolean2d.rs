@@ -423,6 +423,30 @@ fn subtraction_keeps_a_split_near_the_end_of_a_long_edge() {
 }
 
 #[test]
+fn union_keeps_the_boundary_at_a_shallow_crossing() {
+    let a = hole(0.0, 0.0, 10.0, 1.0);
+    let b = vec![
+        p(-0.000497, 0.99999899999),
+        p(9_999.999503, 5.99999899999),
+        p(10_000.000003, 4.99999899999),
+        p(0.000003, -0.00000100001),
+    ];
+    let inner = rectangle(4.0, 0.00025, 6.0, 0.001);
+    let expected_union_area = 10_000.027489995467;
+    let expected_hole_area = signed_area2(&inner);
+    for (subject, hole_count, expected_area) in [
+        (vec![a.clone()], 0, expected_union_area),
+        (vec![a, inner], 1, expected_union_area - expected_hole_area),
+    ] {
+        let result = union(&subject, std::slice::from_ref(&b));
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].holes.len(), hole_count);
+        assert!(recovered_ring_is_simple(&result[0].outer));
+        assert!((area(&result) - expected_area).abs() < 1.0e-8);
+    }
+}
+
+#[test]
 fn subtract_thin_oblique_cover_from_planar_boundary() {
     let host = vec![
         p(-1.0, -1.0),
