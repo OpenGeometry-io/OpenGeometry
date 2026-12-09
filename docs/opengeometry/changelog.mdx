@@ -5,6 +5,23 @@ icon: clock-rotate-left
 rss: true
 ---
 
+<Update label="3.1.0" description="2026-12-09">
+
+New APIs for boolean face lineage, extrusion face receipts and the model unit of an export. Code written for 3.0.1 runs unchanged.
+
+### Added
+
+- **Boolean lineage.** `solid.operateWithLineage` returns a receipt that traces each result face to the stock or tool faces it came from. See [Trace result faces to their operands](/opengeometry/guides/booleans#trace-result-faces-to-their-operands).
+- **Extrusion receipts.** `Solid.createExtrusionWithReceipt` returns the IDs of the caps and of the side face of each profile edge. See [Read the faces created by an extrusion](/opengeometry/guides/extrude#read-the-faces-created-by-an-extrusion).
+- **Model unit.** `exportStep` and `exportIfcBody` take `modelUnit: 'millimetre'` for bodies built in millimetres.
+
+### Fixed
+
+- A body built in millimetres and exported to STEP in millimetres came out 1000 times too large.
+- A union where a short edge met the end of a long one threw `InvalidTopology`. It builds.
+
+</Update>
+
 <Update label="3.0.1" description="2026-11-17">
 
 Some booleans that threw in 3.0.0 now build, and some refused pairs throw a different error.
