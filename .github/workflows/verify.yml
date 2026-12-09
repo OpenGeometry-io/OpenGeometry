@@ -27,7 +27,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Ubuntu 24.04 is supported by the locked Playwright version.
+        os: [ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     defaults:
@@ -92,7 +93,7 @@ jobs:
           name: check-logs-${{ matrix.os }}
           path: ${{ runner.temp }}/check-logs.tgz
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
         with:
           name: step-exports
           path: main/test-results/**/*.step
