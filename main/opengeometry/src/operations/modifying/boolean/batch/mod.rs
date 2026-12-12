@@ -137,6 +137,7 @@ fn planar_cutters_boolean(
             aliases.push(mappings);
         }
     }
+    combined.orient_loops()?;
     combined.validate()?;
     let result = boolean_rectilinear(host, &combined, BooleanOp::Subtraction, id)?;
     if let Some((capture, aliases)) = capture.zip(aliases) {
