@@ -11,6 +11,7 @@ const CHECK = process.argv.includes('--check');
 const PAGES = {
   OpenGeometry: 'opengeometry/api/opengeometry',
   OGMark: 'opengeometry/api/og-mark',
+  KERNEL_BUILD_ID: 'opengeometry/api/opengeometry',
   HostGroup: 'opengeometry/api/display',
   SystemAssembly: 'opengeometry/api/system-assembly',
   Wire: 'opengeometry/api/wire',

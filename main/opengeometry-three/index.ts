@@ -1,5 +1,6 @@
 export { OpenGeometry } from './src/opengeometry';
 export { OGMark } from './src/marks/og-mark';
+export { KERNEL_BUILD_ID } from './src/build-id';
 export type { HostGroup } from './src/rendering/geometry/host-group';
 export { SystemAssembly } from './src/bodies/system-assembly';
 export { Wire } from './src/bodies/wire';

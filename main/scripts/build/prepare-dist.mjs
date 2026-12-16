@@ -31,6 +31,7 @@ for (const file of ['opengeometry.js', 'opengeometry.d.ts', 'opengeometry_bg.was
 }
 
 await writeFile(path.join(DIST, 'testing.d.ts'), "export * from './src/testing/internals.js';\n");
+await writeFile(path.join(DIST, 'build-id.d.ts'), "export * from './src/build-id.js';\n");
 
 for (const file of await declarationFiles(DIST)) {
   const source = await readFile(file, 'utf8');
