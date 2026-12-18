@@ -10,6 +10,7 @@ mod cuboids_curved_cuts;
 mod cylinders_coaxial;
 mod cylinders_noncoaxial;
 mod generic;
+mod multi_tool_lineage;
 mod planar_batch;
 mod planar_extrusions;
 mod planar_oblique;
