@@ -1,5 +1,5 @@
 use super::support::{extrusion, extrusion_span, volume};
-use crate::brep::{Accuracy, BrepEnvelope, FaceRole, Frame3, GeometryError, GeometryQuality};
+use crate::brep::{Accuracy, BrepEnvelope, FaceRole, Frame3, GeometryQuality};
 use crate::math::Point3;
 use crate::operations::modifying::boolean::dispatch::boolean_brep;
 use crate::operations::modifying::boolean::types::BooleanOp;
@@ -488,13 +488,21 @@ fn a_profile_hole_inside_the_old_probe_reach_of_its_edge_survives_a_planar_boole
 }
 
 #[test]
-fn a_region_boundary_that_cannot_be_closed_is_an_invalid_topology_error() {
+fn a_union_near_the_end_of_a_long_prism_has_a_closed_shell() {
     let long = region_prism("long", [0.0, 0.0, 1000.0, 1.0], None, 1e-5);
     let beside_its_end = region_prism("beside", [999.9995, 1.0, 1000.5, 2.0], None, 1e-5);
-    let result = boolean_brep(&long, &beside_its_end, BooleanOp::Union, "united".into());
-    assert!(
-        matches!(&result, Err(GeometryError::InvalidTopology(message)) if message == "layered planar Boolean has an open boundary"),
-        "{:?}",
-        result.map(|result| result.brep.topology.faces.len())
-    );
+    let united = boolean_brep(&long, &beside_its_end, BooleanOp::Union, "united".into())
+        .unwrap()
+        .brep;
+
+    united.validate().unwrap();
+    assert_eq!(united.solids.len(), 1);
+    assert_eq!(united.topology.shells.len(), 1);
+    assert!(united.topology.shells[0].is_closed);
+    assert!(united
+        .topology
+        .halfedges
+        .iter()
+        .all(|edge| edge.twin.is_some()));
+    assert!((volume(&united).abs() - (1000.0 + (1000.5 - 999.9995)) * 3.0).abs() < 1.0e-8);
 }

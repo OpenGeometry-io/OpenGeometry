@@ -19,11 +19,16 @@ pub(super) use box_boundary::{
 pub use circle::arc_wire;
 pub use cuboid::cuboid;
 pub use cylinder::cylinder;
+pub(crate) use cylinder::cylinder_with_caps;
 pub use internal::{
     annular_cylinder, arc_edged_extrusion, arc_edged_extrusion_with_holes, cone, cylinder_sector,
     cylinder_with_circular_hole, frustum, linear_extrusion, polysolid, revolved_profile,
     ring_sector_outline, rounded_rectangle_outline, slot_outline, sphere, torus, PolysolidError,
     PolysolidJustify, PolysolidPath,
+};
+pub(crate) use internal::{
+    arc_edged_extrusion_with_faces, cylinder_with_circular_hole_with_caps,
+    linear_extrusion_with_faces, ExtrusionBuild, ExtrusionCaps, ExtrusionRingFaces,
 };
 pub use polyhedron::polyhedron;
 pub use polyline::{polyline, polyline_with_keys};
