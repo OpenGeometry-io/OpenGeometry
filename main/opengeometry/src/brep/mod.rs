@@ -19,7 +19,7 @@ pub use accuracy::Accuracy;
 pub use body_type::BodyType;
 pub use bounds::PatchBounds;
 pub use builder::{boundary, plane_boundary, uv_conic, uv_line, Builder, Use, UvCurve};
-pub(super) use builder::{dimensions, padded_uv_bounds, WireUse};
+pub(super) use builder::{dimensions, padded_uv_bounds, BuiltFaceId, WireUse};
 pub(super) use error::coverage_gap;
 pub use error::GeometryError;
 pub use frame::Frame3;

@@ -9,6 +9,9 @@ use crate::brep::topology::{
 use crate::math::{Interval, Point3};
 use std::collections::BTreeMap;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct BuiltFaceId(pub(crate) u32);
+
 pub struct Use {
     pub(super) edge: u32,
     pub(super) from: u32,
@@ -165,6 +168,26 @@ impl Builder {
         uses: Vec<Use>,
     ) -> Result<u32, GeometryError> {
         self.face_with_holes(key, surface, bounds, uses, Vec::new())
+    }
+    pub(crate) fn face_id(
+        &mut self,
+        key: &str,
+        surface: SurfaceGeometry,
+        bounds: [[f64; 2]; 2],
+        uses: Vec<Use>,
+    ) -> Result<BuiltFaceId, GeometryError> {
+        self.face(key, surface, bounds, uses).map(BuiltFaceId)
+    }
+    pub(crate) fn face_with_holes_id(
+        &mut self,
+        key: &str,
+        surface: SurfaceGeometry,
+        bounds: [[f64; 2]; 2],
+        outer_uses: Vec<Use>,
+        hole_uses: Vec<Vec<Use>>,
+    ) -> Result<BuiltFaceId, GeometryError> {
+        self.face_with_holes(key, surface, bounds, outer_uses, hole_uses)
+            .map(BuiltFaceId)
     }
     pub fn face_with_holes(
         &mut self,

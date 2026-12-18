@@ -149,7 +149,29 @@ fn winding_regions_by(
             }
         }
     }
-    regions_from_edges_by(&edges, eps, filled)
+    let split = subdivided_edges(&edges, eps);
+    let result = trace_regions(&split, eps, &filled, |_, _| eps);
+    if !matches!(result, Err(RegionBooleanError::OpenBoundary)) {
+        return result;
+    }
+
+    let recovered = trace_regions(&split, eps, filled, |middle, length| {
+        let scale = middle.x.abs().max(middle.z.abs()).max(length).max(1.0);
+        (32.0 * f64::EPSILON * scale).min(eps)
+    });
+    match recovered {
+        Ok(regions)
+            if !regions.is_empty()
+                && regions.iter().all(|region| {
+                    std::iter::once(&region.outer)
+                        .chain(&region.holes)
+                        .all(|ring| recovered_ring_is_simple(ring))
+                }) =>
+        {
+            Ok(regions)
+        }
+        _ => result,
+    }
 }
 
 pub(crate) fn regions_from_edges_by(
@@ -157,11 +179,16 @@ pub(crate) fn regions_from_edges_by(
     eps: f64,
     filled: impl Fn(Pt2) -> bool,
 ) -> Result<Vec<RingRegion>, RegionBooleanError> {
-    if edges.is_empty() {
-        return Ok(Vec::new());
-    }
-    let split = subdivided_edges(edges, eps);
-    let boundary = welded_boundary(boundary_edges(&split, eps, filled), eps);
+    trace_regions(&subdivided_edges(edges, eps), eps, filled, |_, _| eps)
+}
+
+fn trace_regions(
+    split: &[Edge2],
+    eps: f64,
+    filled: impl Fn(Pt2) -> bool,
+    coincidence_cutoff: impl Fn(Pt2, f64) -> f64,
+) -> Result<Vec<RingRegion>, RegionBooleanError> {
+    let boundary = welded_boundary(boundary_edges(split, eps, filled, coincidence_cutoff), eps);
     if boundary.edges.is_empty() {
         return Ok(Vec::new());
     }
@@ -170,47 +197,92 @@ pub(crate) fn regions_from_edges_by(
     nested_regions(raw_loops, eps)
 }
 
+pub(super) fn recovered_ring_is_simple(ring: &[Pt2]) -> bool {
+    let edges = ring
+        .iter()
+        .copied()
+        .zip(ring.iter().copied().cycle().skip(1))
+        .collect::<Vec<_>>();
+    let boxes = edges.iter().map(|&edge| edge_box(edge)).collect::<Vec<_>>();
+    let nearby = nearby_boxes(&boxes, 0.0);
+    let difference = |to: Pt2, from: Pt2| Pt2::new(to.x - from.x, to.z - from.z);
+    let straddle = |(a, b): Edge2, (c, d): Edge2| {
+        let direction = difference(b, a);
+        let left = cross2(direction, difference(c, a));
+        let right = cross2(direction, difference(d, a));
+        left <= 0.0 && right >= 0.0 || left >= 0.0 && right <= 0.0
+    };
+
+    edges.iter().enumerate().all(|(index, &(a, b))| {
+        let next = (index + 1) % edges.len();
+        let toward_previous = difference(a, b);
+        let toward_next = difference(edges[next].1, b);
+        if dot2(toward_previous, toward_previous) == 0.0
+            || (cross2(toward_previous, toward_next) == 0.0
+                && dot2(toward_previous, toward_next) > 0.0)
+        {
+            return false;
+        }
+
+        nearby
+            .of(index)
+            .filter(|&other| {
+                other > index
+                    && other != next
+                    && (other + 1) % edges.len() != index
+                    && boxes[index][0] <= boxes[other][1]
+                    && boxes[other][0] <= boxes[index][1]
+                    && boxes[index][2] <= boxes[other][3]
+                    && boxes[other][2] <= boxes[index][3]
+            })
+            .all(|other| {
+                !straddle(edges[index], edges[other]) || !straddle(edges[other], edges[index])
+            })
+    })
+}
+
 fn subdivided_edges(edges: &[Edge2], eps: f64) -> Vec<Edge2> {
     let boxes = edges.iter().map(|&edge| edge_box(edge)).collect::<Vec<_>>();
     let near = nearby_boxes(&boxes, crossing_margin(edges.iter().copied(), eps));
 
     let mut split: Vec<Edge2> = Vec::new();
     for (i, &(ea, eb)) in edges.iter().enumerate() {
-        let rx = eb.x - ea.x;
-        let rz = eb.z - ea.z;
-        let mut ts: Vec<f64> = vec![0.0, 1.0];
+        let mut cuts = Vec::new();
         for j in near.of(i) {
             let (fa, fb) = edges[j];
-            if let Some((_, ta, _)) = segment_cross_t2(ea, eb, fa, fb, eps) {
-                ts.push(ta);
+            if let Some((point, t, _)) = segment_cross_t2(ea, eb, fa, fb, eps) {
+                cuts.push((point, t));
             }
         }
         for v in near.of(i).flat_map(|j| [edges[j].0, edges[j].1]) {
-            if let Some(t) = point_on_edge_t(ea, eb, v, eps) {
-                ts.push(t);
+            if let Some(cut) = point_on_edge_t(ea, eb, v, eps) {
+                cuts.push(cut);
             }
         }
-        ts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        let mut prev = f64::NEG_INFINITY;
-        let mut clean: Vec<f64> = Vec::new();
-        for t in ts {
-            if t - prev > eps {
-                clean.push(t);
-                prev = t;
+        cuts.sort_by(|(_, a), (_, b)| a.total_cmp(b));
+        let mut previous = ea;
+        for (point, _) in cuts {
+            if (previous.x - point.x).hypot(previous.z - point.z) > eps
+                && (eb.x - point.x).hypot(eb.z - point.z) > eps
+            {
+                split.push((previous, point));
+                previous = point;
             }
         }
-        for w in clean.windows(2) {
-            let p0 = Pt2::new(ea.x + w[0] * rx, ea.z + w[0] * rz);
-            let p1 = Pt2::new(ea.x + w[1] * rx, ea.z + w[1] * rz);
-            if (p0.x - p1.x).hypot(p0.z - p1.z) > eps {
-                split.push((p0, p1));
-            }
+        let end = Pt2::new(ea.x + (eb.x - ea.x), ea.z + (eb.z - ea.z));
+        if (previous.x - end.x).hypot(previous.z - end.z) > eps {
+            split.push((previous, end));
         }
     }
     split
 }
 
-fn boundary_edges(split: &[Edge2], eps: f64, filled: impl Fn(Pt2) -> bool) -> Vec<Edge2> {
+fn boundary_edges(
+    split: &[Edge2],
+    eps: f64,
+    filled: impl Fn(Pt2) -> bool,
+    coincidence_cutoff: impl Fn(Pt2, f64) -> f64,
+) -> Vec<Edge2> {
     let mut boundary: Vec<Edge2> = Vec::new();
     let boxes = split.iter().map(|&edge| edge_box(edge)).collect::<Vec<_>>();
     let most = 1.0e-4;
@@ -229,7 +301,8 @@ fn boundary_edges(split: &[Edge2], eps: f64, filled: impl Fn(Pt2) -> bool) -> Ve
         let mut nearby = near.of(index).collect::<Vec<_>>();
         nearby.insert(nearby.partition_point(|&other| other < index), index);
         let nearby = nearby.iter().map(|&other| split[other]).collect::<Vec<_>>();
-        let probe = probe_reach(Pt2::new(mx, mz), len, most, &nearby, eps);
+        let middle = Pt2::new(mx, mz);
+        let probe = probe_reach(middle, len, most, &nearby, coincidence_cutoff(middle, len));
         let left = filled(Pt2::new(mx + nx * probe, mz + nz * probe));
         let right = filled(Pt2::new(mx - nx * probe, mz - nz * probe));
         if left == right {
