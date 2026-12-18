@@ -1,8 +1,11 @@
 use super::{area, edges_of, hole, p, rectangle, regions, union, winding_regions, DEFAULT_EPS};
 use crate::geom2d::boolean2d::{
-    boolean_oriented_regions, regions_from_edges_by, PlanarBooleanOp, RegionBooleanError,
+    boolean_oriented_regions, recovered_ring_is_simple, regions_from_edges_by, PlanarBooleanOp,
+    RegionBooleanError,
 };
-use crate::geom2d::poly2d::{crossing_margin, nearby_boxes, self_intersects2, signed_area2, Pt2};
+use crate::geom2d::poly2d::{
+    crossing_margin, nearby_boxes, self_intersects2, signed_area2, winding_number2, Pt2,
+};
 
 #[test]
 fn open_section_segment_partitions_a_classified_face() {
@@ -391,4 +394,135 @@ fn two_near_collinear_wall_pieces_unite_across_their_mitre() {
     assert!(overlap > 0.0 && overlap < 1.0e-7, "overlap {overlap}");
     assert!((union_area + overlap - first_area - second_area).abs() < 1.0e-9);
     assert!((remainder + overlap - first_area).abs() < 1.0e-9);
+}
+
+#[test]
+fn subtraction_keeps_a_split_near_the_end_of_a_long_edge() {
+    let subject = vec![vec![
+        p(0.0, 4.0),
+        p(4.0, 4.0),
+        p(4.0, 2.0),
+        p(7.0, 2.0),
+        p(7.0, 0.0),
+        p(0.0, 0.0),
+    ]];
+    let cut_height = 0.25;
+    for inset in [DEFAULT_EPS, 2.5 * DEFAULT_EPS] {
+        let cut_x = 4.0 - inset;
+        let cutter = hole(cut_x, 2.0, 8.0, 2.0 + cut_height);
+        let result = regions(&subject, &[cutter], PlanarBooleanOp::Subtraction);
+
+        assert_eq!(result.len(), 1);
+        assert!(result[0].holes.is_empty());
+        let boundary = &result[0].outer;
+        assert!(!self_intersects2(boundary, DEFAULT_EPS));
+        assert_eq!(winding_number2(p(4.0 - inset / 2.0, 2.125), boundary), 0);
+        assert_ne!(winding_number2(p(1.0, 2.125), boundary), 0);
+        assert!((signed_area2(boundary) - (22.0 - inset * cut_height)).abs() < 1.0e-10);
+    }
+}
+
+#[test]
+fn union_keeps_the_boundary_at_a_shallow_crossing() {
+    let a = hole(0.0, 0.0, 10.0, 1.0);
+    let b = vec![
+        p(-0.000497, 0.99999899999),
+        p(9_999.999503, 5.99999899999),
+        p(10_000.000003, 4.99999899999),
+        p(0.000003, -0.00000100001),
+    ];
+    let inner = rectangle(4.0, 0.00025, 6.0, 0.001);
+    let expected_union_area = 10_000.027489995467;
+    let expected_hole_area = signed_area2(&inner);
+    for (subject, hole_count, expected_area) in [
+        (vec![a.clone()], 0, expected_union_area),
+        (vec![a, inner], 1, expected_union_area - expected_hole_area),
+    ] {
+        let result = union(&subject, std::slice::from_ref(&b));
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].holes.len(), hole_count);
+        assert!(recovered_ring_is_simple(&result[0].outer));
+        assert!((area(&result) - expected_area).abs() < 1.0e-8);
+    }
+}
+
+#[test]
+fn subtract_thin_oblique_cover_from_planar_boundary() {
+    let host = vec![
+        p(-1.0, -1.0),
+        p(-1.0, 0.1),
+        p(0.0, 0.0),
+        p(4.0e-5, 0.0),
+        p(1.0, -0.0399984),
+        p(1.0, -1.0),
+    ];
+    let cover = vec![
+        p(3.0, -0.119998),
+        p(4.0, -0.16),
+        p(0.0, 0.0),
+        p(4.0e-5, 0.0),
+    ];
+    let result = regions(&[host], &[cover], PlanarBooleanOp::Subtraction);
+    assert_eq!(result.len(), 1);
+    assert!(result[0].holes.is_empty());
+    assert!((area(&result) - 2.03).abs() < 1.0e-10);
+}
+
+#[test]
+fn classified_boundary_probes_clear_the_classifiers_boundary_band() {
+    let mut edges = edges_of(&rectangle(0.0, 0.0, 2.0, 2.0));
+    let near = 0.75 * DEFAULT_EPS;
+    edges.push((p(0.0, near), p(2.0, near)));
+    let result = regions_from_edges_by(&edges, DEFAULT_EPS, |point| {
+        point.x > 0.0 && point.x < 2.0 && point.z > DEFAULT_EPS && point.z < 2.0
+    })
+    .unwrap();
+    assert_eq!(result.len(), 1);
+    assert!(result[0].holes.is_empty());
+    assert!((area(&result) - 4.0).abs() < 1.0e-10);
+}
+
+#[test]
+fn intersect_shallow_strip_with_oblique_clip() {
+    let strip = vec![p(0.0, 0.0), p(4.0, 4.0e-6), p(4.0, 0.0)];
+    let clip = vec![p(-1.0, -8.0e-6), p(-1.0, 1.0), p(5.0, 1.0), p(5.0, 3.0e-6)];
+    let result = regions(&[strip], &[clip], PlanarBooleanOp::Intersection);
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].outer.len(), 4);
+    assert!(result[0].holes.is_empty());
+    let expected_area = 8.0e-6 - (49.0 / 132.0) * 1.0e-6;
+    assert!((area(&result) - expected_area).abs() < 1.0e-12);
+}
+
+#[test]
+fn recovered_loop_requires_simple_boundary() {
+    let ring = |points: &[(f64, f64)]| points.iter().map(|&(x, z)| p(x, z)).collect::<Vec<_>>();
+    let repeated = ring(&[
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (1.0, 1.0),
+        (0.0, 1.0),
+        (0.0, 0.0),
+        (-1.0, 0.0),
+        (-1.0, -1.0),
+        (0.0, -1.0),
+    ]);
+    let touching = ring(&[(0.0, 0.0), (3.0, 0.0), (3.0, 2.0), (1.0, 0.0), (0.0, 2.0)]);
+    let backtracking = ring(&[(0.0, 0.0), (3.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)]);
+    let overlap = ring(&[
+        (0.0, 0.0),
+        (4.0, 0.0),
+        (4.0, 2.0),
+        (1.0, 2.0),
+        (1.0, 0.0),
+        (3.0, 0.0),
+        (3.0, 1.0),
+        (0.0, 1.0),
+    ]);
+    let collinear = ring(&[(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)]);
+    assert!(recovered_ring_is_simple(&collinear));
+    assert!(!recovered_ring_is_simple(&repeated));
+    assert!(!recovered_ring_is_simple(&touching));
+    assert!(!recovered_ring_is_simple(&backtracking));
+    assert!(!recovered_ring_is_simple(&overlap));
 }

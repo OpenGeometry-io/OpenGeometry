@@ -89,27 +89,57 @@ fn path_bend(
     }
 }
 
+pub(super) fn extrusion_profiles<T>(
+    profile: &str,
+    holes: &[String],
+    mut resolve: impl FnMut(&str) -> Result<T, GraphError>,
+) -> Result<(T, Vec<T>), GraphError> {
+    let outer = resolve(profile)?;
+    let holes = holes
+        .iter()
+        .map(|hole| {
+            if hole == profile {
+                return Err(GraphError::code(
+                    ErrorCode::InvalidParameter,
+                    "hole is the profile",
+                ));
+            }
+            resolve(hole)
+        })
+        .collect::<Result<_, _>>()?;
+    Ok((outer, holes))
+}
+
 pub(super) fn profile_loop(
     graph: &WorldGraph,
     profile: &str,
     target: &str,
 ) -> Result<ProfileLoop, GraphError> {
-    let mapping = graph.relative_placement(profile, target)?;
-    profile_loop_mapped(graph, profile, mapping)
+    let mapping = profile_mapping(graph, profile, target)?;
+    let brep = graph.brep(profile)?;
+    profile_loop_mapped(&brep, mapping, |_| Ok(())).map(|(profile, _)| profile)
 }
 
-fn profile_loop_mapped(
+pub(super) fn profile_mapping(
     graph: &WorldGraph,
     profile: &str,
-    mapping: Similarity3,
-) -> Result<ProfileLoop, GraphError> {
+    target: &str,
+) -> Result<Similarity3, GraphError> {
+    let mapping = graph.relative_placement(profile, target)?;
     if mapping.scale.to_bits() != 1.0f64.to_bits() {
         return Err(GraphError::code(
             ErrorCode::InvalidOperand,
             "profile has a relative scale",
         ));
     }
-    let brep = graph.brep(profile)?;
+    Ok(mapping)
+}
+
+pub(super) fn profile_loop_mapped(
+    brep: &BrepEnvelope,
+    mapping: Similarity3,
+    mut visit_use: impl FnMut(&HalfEdge) -> Result<(), GraphError>,
+) -> Result<(ProfileLoop, u32), GraphError> {
     let wire = brep
         .topology
         .wires
@@ -118,8 +148,9 @@ fn profile_loop_mapped(
     if !wire.is_closed || brep.topology.wires.len() != 1 {
         return Err(invalid("profile must be one closed wire"));
     }
-    if let Some(circle) = lone_circle(&brep, mapping) {
-        return Ok(circle);
+    if let Some(circle) = lone_circle(brep, mapping) {
+        visit_use(&brep.topology.halfedges[0])?;
+        return Ok((circle, wire.id));
     }
     let mut edges = Vec::new();
     let mut cursor = wire.start_halfedge;
@@ -131,7 +162,8 @@ fn profile_loop_mapped(
             .ok_or_else(|| {
                 GraphError::code(ErrorCode::InvalidTopology, "wire halfedge is missing")
             })?;
-        edges.push(loop_edge(&brep, halfedge, mapping)?);
+        edges.push(loop_edge(brep, halfedge, mapping)?);
+        visit_use(halfedge)?;
         cursor = halfedge
             .next
             .ok_or_else(|| GraphError::code(ErrorCode::InvalidTopology, "wire chain is open"))?;
@@ -140,13 +172,14 @@ fn profile_loop_mapped(
         }
     }
     if edges.iter().any(|edge| edge.arc.is_some()) {
-        return Ok(ProfileLoop::Curves(edges));
+        return Ok((ProfileLoop::Curves(edges), wire.id));
     }
     if edges.len() < 3 {
         return Err(invalid("profile has fewer than three vertices"));
     }
-    Ok(ProfileLoop::Lines(
-        edges.into_iter().map(|edge| edge.from).collect(),
+    Ok((
+        ProfileLoop::Lines(edges.into_iter().map(|edge| edge.from).collect()),
+        wire.id,
     ))
 }
 

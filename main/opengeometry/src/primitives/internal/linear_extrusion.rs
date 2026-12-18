@@ -1,4 +1,6 @@
-use super::extruded_loop::{add_plane_side, ExtrudedLoop, SideFace};
+use super::extruded_loop::{
+    add_plane_side, ExtrudedLoop, ExtrusionBuild, ExtrusionCaps, ExtrusionRingFaces, SideFace,
+};
 use crate::brep::{
     dimensions, padded_uv_bounds, plane_boundary, unit, Accuracy, BrepEnvelope, Builder,
     CurveGeometry, Frame3, GeometryError, Orientation, SurfaceGeometry, Use,
@@ -17,6 +19,19 @@ pub fn linear_extrusion(
     height: f64,
     accuracy: Accuracy,
 ) -> Result<BrepEnvelope, GeometryError> {
+    linear_extrusion_with_faces(id, frame, outer, holes, height, accuracy, false)
+        .map(|(brep, _, _)| brep)
+}
+
+pub(crate) fn linear_extrusion_with_faces(
+    id: String,
+    frame: Frame3,
+    outer: Vec<[f64; 2]>,
+    holes: Vec<Vec<[f64; 2]>>,
+    height: f64,
+    accuracy: Accuracy,
+    record_sides: bool,
+) -> Result<ExtrusionBuild, GeometryError> {
     frame.validate()?;
     accuracy.validate()?;
     dimensions(&[height])?;
@@ -25,36 +40,15 @@ pub fn linear_extrusion(
             "extrusion height is below geometric resolution".into(),
         ));
     }
-    validate_profile_loop(&outer, accuracy.geometric, "outer profile")?;
-    for (index, hole) in holes.iter().enumerate() {
-        validate_profile_loop(hole, accuracy.geometric, &format!("profile hole {index}"))?;
-        if !profile_point_inside(hole[0], &outer) || loops_touch(&outer, hole, accuracy.geometric) {
-            return Err(GeometryError::InvalidGeometry(format!(
-                "profile hole {index} is not strictly inside the outer profile"
-            )));
+    check_loops(&outer, &holes, accuracy.geometric)?;
+    let mut sides = Vec::new();
+    let mut loops = std::iter::once(outer).chain(holes).collect::<Vec<_>>();
+    for (index, points) in loops.iter_mut().enumerate() {
+        let reversed = orient_profile_loop(points, index == 0);
+        if record_sides {
+            sides.push(ExtrusionRingFaces::new(points.len(), reversed));
         }
     }
-    let near = hole_neighbours(&holes, accuracy.geometric);
-    for first in 0..holes.len() {
-        for second in near.of(first).filter(|&second| second > first) {
-            if loops_touch(&holes[first], &holes[second], accuracy.geometric)
-                || profile_point_inside(holes[first][0], &holes[second])
-                || profile_point_inside(holes[second][0], &holes[first])
-            {
-                return Err(GeometryError::InvalidGeometry(format!(
-                    "profile holes {first} and {second} overlap or nest"
-                )));
-            }
-        }
-    }
-
-    let mut loops = Vec::with_capacity(holes.len() + 1);
-    loops.push(orient_profile_loop(outer, true));
-    loops.extend(
-        holes
-            .into_iter()
-            .map(|hole| orient_profile_loop(hole, false)),
-    );
     let mut builder = Builder::new(id, accuracy)?;
     let built = add_extrusion_loops(&mut builder, frame, &loops, height)?;
 
@@ -67,7 +61,7 @@ pub fn linear_extrusion(
         z: scale(frame.z, -1.0),
         ..frame
     };
-    add_cap_faces(
+    let caps = add_cap_faces(
         &mut builder,
         &loops,
         &built,
@@ -76,8 +70,42 @@ pub fn linear_extrusion(
         top_bounds,
         bottom_bounds,
     )?;
-    add_side_faces(&mut builder, &loops, &built, frame, height, accuracy)?;
-    builder.finish_solid()
+    add_side_faces(
+        &mut builder,
+        &loops,
+        &built,
+        frame,
+        height,
+        accuracy,
+        &mut sides,
+    )?;
+    Ok((builder.finish_solid()?, caps, sides))
+}
+
+fn check_loops(outer: &[[f64; 2]], holes: &[Vec<[f64; 2]>], g: f64) -> Result<(), GeometryError> {
+    validate_profile_loop(outer, g, "outer profile")?;
+    for (index, hole) in holes.iter().enumerate() {
+        validate_profile_loop(hole, g, &format!("profile hole {index}"))?;
+        if !profile_point_inside(hole[0], outer) || loops_touch(outer, hole, g) {
+            return Err(GeometryError::InvalidGeometry(format!(
+                "profile hole {index} is not strictly inside the outer profile"
+            )));
+        }
+    }
+    let near = hole_neighbours(holes, g);
+    for first in 0..holes.len() {
+        for second in near.of(first).filter(|&second| second > first) {
+            if loops_touch(&holes[first], &holes[second], g)
+                || profile_point_inside(holes[first][0], &holes[second])
+                || profile_point_inside(holes[second][0], &holes[first])
+            {
+                return Err(GeometryError::InvalidGeometry(format!(
+                    "profile holes {first} and {second} overlap or nest"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn add_extrusion_loops(
@@ -155,14 +183,14 @@ fn add_cap_faces(
     bottom_frame: Frame3,
     top_bounds: [[f64; 2]; 2],
     bottom_bounds: [[f64; 2]; 2],
-) -> Result<(), GeometryError> {
+) -> Result<ExtrusionCaps, GeometryError> {
     let top_outer = cap_uses(builder, &loops[0], &built[0], true, top_frame, bottom_frame)?;
     let top_holes = loops[1..]
         .iter()
         .zip(&built[1..])
         .map(|(points, profile)| cap_uses(builder, points, profile, true, top_frame, bottom_frame))
         .collect::<Result<Vec<_>, _>>()?;
-    builder.face_with_holes(
+    let top = builder.face_with_holes_id(
         "top",
         SurfaceGeometry::Plane { frame: top_frame },
         top_bounds,
@@ -182,7 +210,7 @@ fn add_cap_faces(
         .zip(&built[1..])
         .map(|(points, profile)| cap_uses(builder, points, profile, false, top_frame, bottom_frame))
         .collect::<Result<Vec<_>, _>>()?;
-    builder.face_with_holes(
+    let bottom = builder.face_with_holes_id(
         "bottom",
         SurfaceGeometry::Plane {
             frame: bottom_frame,
@@ -190,7 +218,8 @@ fn add_cap_faces(
         bottom_bounds,
         bottom_outer,
         bottom_holes,
-    )
+    )?;
+    Ok(ExtrusionCaps { bottom, top })
 }
 
 fn cap_uses(
@@ -236,6 +265,7 @@ fn add_side_faces(
     frame: Frame3,
     height: f64,
     accuracy: Accuracy,
+    sides: &mut [ExtrusionRingFaces],
 ) -> Result<(), GeometryError> {
     for (loop_index, (points, profile)) in loops.iter().zip(built).enumerate() {
         for index in 0..points.len() {
@@ -256,7 +286,16 @@ fn add_side_faces(
                 top_from,
                 top_to,
             };
-            add_plane_side(builder, profile, &side)?;
+            let face = add_plane_side(builder, profile, &side)?;
+            if let Some(ring) = sides.get_mut(loop_index) {
+                ring.faces.push(face);
+            }
+        }
+        if let Some(ring) = sides.get_mut(loop_index) {
+            if ring.direction == Orientation::Reverse {
+                ring.faces.reverse();
+                ring.faces.rotate_left(1);
+            }
         }
     }
     Ok(())
