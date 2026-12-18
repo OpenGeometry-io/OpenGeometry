@@ -4,6 +4,34 @@ All notable changes to the `opengeometry` package are in this file. The format f
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0] - 2026-12-09
+
+3.1.0 adds face lineage for booleans, face receipts for extrusions and a model unit for STEP and
+IFC export. Code written for 3.0.1 runs unchanged.
+
+### Added
+
+- `solid.operateWithLineage(kind, { tools, instances? })` runs a union, subtraction or
+  intersection and returns a `BooleanLineageReceipt`: for each face of the result, the stock or
+  tool faces it came from and their roles. When the operation has no lineage, `receipt` is `null`
+  and `unavailable` gives the reason. `receipt.isCurrent()` and `receipt.isSourceCurrent(slot)`
+  say whether the recorded bodies are still live and unchanged.
+- `Solid.createExtrusionWithReceipt({ profile, holes?, distance }, options?)` returns the solid
+  and an `ExtrusionReceipt` with the IDs of the start cap, the end cap and the side face of each
+  profile and hole edge. A whole-circle ring reports `CircleUnavailable` for its sides.
+- `OpenGeometry.exportStep` takes `modelUnit`, `'metre'` (default) or `'millimetre'`, the unit
+  the bodies are built in. A body built in millimetres and written to a millimetre file keeps
+  its numbers.
+- `OpenGeometry.exportIfcBody(solid, { modelUnit })` scales a body built in millimetres to
+  metres.
+
+### Fixed
+
+- A body built in millimetres and exported to STEP in millimetres came out 1000 times too
+  large. Pass `modelUnit: 'millimetre'`.
+- A union where a short edge met the end of a long one threw `InvalidTopology` ("open
+  boundary"), both in `OpenGeometry.booleanRegions2D` and for planar solids. It builds.
+
 ## [3.0.1] - 2026-11-17
 
 Some booleans that threw in 3.0.0 now build, and some refused pairs throw a different error.

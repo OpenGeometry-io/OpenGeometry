@@ -2,28 +2,23 @@ use super::change_log::ChangeSet;
 use super::error::{ErrorCode, ErrorContext, ErrorDetails, GraphError};
 use super::graph::WorldGraph;
 use super::node::EditScope;
+use super::operation_lineage::{BoundInput, ModifyingOperation, OperateLineage, PendingLineage};
 use super::placement::is_identity;
-use super::shape_store::{Shape, ShapeId};
+use super::shape_store::ShapeId;
 use crate::brep::{placed, BodyType, BrepEnvelope, GeometryError, GeometryQuality};
 use crate::operations::modifying::boolean::{
-    multi_tool_boolean, BooleanOp, BooleanResult, MultiToolOutcome,
+    multi_tool_boolean, multi_tool_boolean_with_lineage, BooleanOp, BooleanResult,
+    MultiToolOutcome, OperandSlot, UnsupportedLineage,
 };
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum ModifyingOperation {
-    Union,
-    Subtract,
-    Intersect,
-}
 
 struct Operated {
     result: BooleanResult,
     handlers: Vec<String>,
     revision: u64,
     shape_id: ShapeId,
+    lineage: Result<PendingLineage, UnsupportedLineage>,
 }
 
 struct ToolFailure {
@@ -46,16 +41,48 @@ impl WorldGraph {
         tools: &[String],
         scope: EditScope,
     ) -> Result<ChangeSet, GraphError> {
+        self.operate_inner(target, operation, tools, scope, false)
+            .map(|(changes, _)| changes)
+    }
+
+    pub fn operate_with_lineage(
+        &mut self,
+        target: &str,
+        operation: ModifyingOperation,
+        tools: &[String],
+        scope: EditScope,
+    ) -> Result<(ChangeSet, Result<OperateLineage, UnsupportedLineage>), GraphError> {
+        self.operate_inner(target, operation, tools, scope, true)
+    }
+
+    fn operate_inner(
+        &mut self,
+        target: &str,
+        operation: ModifyingOperation,
+        tools: &[String],
+        scope: EditScope,
+        capture: bool,
+    ) -> Result<(ChangeSet, Result<OperateLineage, UnsupportedLineage>), GraphError> {
         let Operated {
             result,
             handlers,
             revision,
             shape_id,
+            lineage,
         } = self
-            .operated(target, operation, tools, scope)
+            .operated(target, operation, tools, scope, capture)
             .map_err(|error| error.in_context(ErrorContext::Operate))?;
-        self.replace_shape(&shape_id, result, handlers, revision)
-            .map_err(|error| error.in_context(ErrorContext::Operate))
+        let changes = self
+            .replace_shape(&shape_id, result, handlers, revision)
+            .map_err(|error| error.in_context(ErrorContext::Operate))?;
+        let lineage = lineage.and_then(|pending| {
+            let node = self
+                .node(target)
+                .map_err(|_| UnsupportedLineage::MissingStage)?;
+            let shape = &self.shapes.shapes[&shape_id];
+            pending.committed(operation, node, shape_id, shape)
+        });
+        Ok((changes, lineage))
     }
 
     pub(super) fn replace_shape(
@@ -84,6 +111,7 @@ impl WorldGraph {
         operation: ModifyingOperation,
         tools: &[String],
         scope: EditScope,
+        capture: bool,
     ) -> Result<Operated, GraphError> {
         if tools.is_empty() || tools.len() > 100 {
             return Err(GraphError::code(
@@ -93,14 +121,48 @@ impl WorldGraph {
         }
         let target_shape = self.ensure_editable(target, scope)?;
         validate_solid(&target_shape.brep)?;
-        let shape_id =
-            self.node(target)?.shape.clone().ok_or_else(|| {
-                GraphError::code(ErrorCode::InvalidOperand, "target is not a body")
-            })?;
+        let target_node = self.node(target)?;
+        let shape_id = target_node
+            .shape
+            .clone()
+            .ok_or_else(|| GraphError::code(ErrorCode::InvalidOperand, "target is not a body"))?;
         let revision = self.reserve(0, std::slice::from_ref(&shape_id))?.revisions[0].1;
-        let mapped = self.mapped_tools(target, tools, &shape_id)?;
-        let (mut result, handlers) = kernel_result(target_shape, &mapped, operation, &shape_id)
-            .map_err(|failure| failure.graph_error(target, tools))?;
+        let mut inputs = capture.then(|| {
+            let mut inputs = Vec::with_capacity(tools.len() + 1);
+            inputs.push(BoundInput::new(
+                OperandSlot::Stock,
+                target_node,
+                &shape_id,
+                target_shape,
+                &target_shape.brep,
+            ));
+            inputs
+        });
+        let mapped = self.mapped_tools(target, tools, &shape_id, inputs.as_mut())?;
+        let kernel_op = match operation {
+            ModifyingOperation::Union => BooleanOp::Union,
+            ModifyingOperation::Subtract => BooleanOp::Subtraction,
+            ModifyingOperation::Intersect => BooleanOp::Intersection,
+        };
+        let (outcome, lineage) = if let Some(inputs) = inputs {
+            let (outcome, kernel) = multi_tool_boolean_with_lineage(
+                &target_shape.brep,
+                &mapped,
+                kernel_op,
+                shape_id.clone(),
+            );
+            let lineage = kernel
+                .unwrap_or(Err(UnsupportedLineage::MissingStage))
+                .map(|kernel| PendingLineage { inputs, kernel });
+            (outcome, lineage)
+        } else {
+            (
+                multi_tool_boolean(&target_shape.brep, &mapped, kernel_op, shape_id.clone()),
+                Err(UnsupportedLineage::MissingStage),
+            )
+        };
+        let (mut result, handlers) =
+            boolean_result(outcome).map_err(|error| error.graph_error(target, tools))?;
         if result.brep.solids.is_empty() && result.brep.topology.faces.is_empty() {
             return Err(GraphError::code(
                 ErrorCode::EmptyResult,
@@ -115,6 +177,7 @@ impl WorldGraph {
             handlers,
             revision,
             shape_id,
+            lineage,
         })
     }
 
@@ -123,6 +186,7 @@ impl WorldGraph {
         target: &str,
         tools: &[String],
         shape_id: &ShapeId,
+        mut inputs: Option<&mut Vec<BoundInput>>,
     ) -> Result<Vec<BrepEnvelope>, GraphError> {
         let mut listed = BTreeSet::new();
         if !tools.iter().all(|tool| listed.insert(tool)) {
@@ -133,7 +197,7 @@ impl WorldGraph {
         }
         let mut mapped = Vec::with_capacity(tools.len());
         let mut mapped_shapes = BTreeSet::new();
-        for tool in tools {
+        for (index, tool) in tools.iter().enumerate() {
             let tool_node = self.node(tool)?;
             if tool == target || tool_node.shape.as_ref() == Some(shape_id) {
                 return Err(GraphError::code(
@@ -159,6 +223,15 @@ impl WorldGraph {
                 for face in &mut brep.topology.faces {
                     face.key = format!("{tool}:{}", face.key);
                 }
+            }
+            if let (Some(inputs), Some(tool_shape_id)) = (inputs.as_deref_mut(), &tool_node.shape) {
+                inputs.push(BoundInput::new(
+                    OperandSlot::Tool(index),
+                    tool_node,
+                    tool_shape_id,
+                    shape,
+                    &brep,
+                ));
             }
             mapped.push(brep);
         }
@@ -207,24 +280,14 @@ impl ToolFailure {
     }
 }
 
-fn kernel_result(
-    target_shape: &Shape,
-    mapped: &[BrepEnvelope],
-    operation: ModifyingOperation,
-    shape_id: &ShapeId,
-) -> Result<(BooleanResult, Vec<String>), ToolFailure> {
-    let kernel_op = match operation {
-        ModifyingOperation::Union => BooleanOp::Union,
-        ModifyingOperation::Subtract => BooleanOp::Subtraction,
-        ModifyingOperation::Intersect => BooleanOp::Intersection,
-    };
+fn boolean_result(outcome: MultiToolOutcome) -> Result<(BooleanResult, Vec<String>), ToolFailure> {
     let MultiToolOutcome {
         result,
         handlers,
         attempted,
         families,
         tool_index,
-    } = multi_tool_boolean(&target_shape.brep, mapped, kernel_op, shape_id.clone());
+    } = outcome;
     match result {
         Ok(result) => Ok((result, handlers)),
         Err(error) => Err(ToolFailure {
