@@ -1,6 +1,7 @@
 use crate::brep::{
-    boundary, dimensions, unit, uv_line, Accuracy, BrepEnvelope, Builder, CurveGeometry,
-    EdgeGeometry, Frame3, GeometryError, Orientation, PcurveGeometry, SurfaceGeometry, Use,
+    boundary, dimensions, unit, uv_line, Accuracy, BrepEnvelope, Builder, BuiltFaceId,
+    CurveGeometry, EdgeGeometry, Frame3, GeometryError, Orientation, PcurveGeometry,
+    SurfaceGeometry, Use,
 };
 use crate::math::{norm, scale, sub, Interval};
 
@@ -26,6 +27,16 @@ pub(super) fn section(
     extent: &SectionExtent,
     accuracy: Accuracy,
 ) -> Result<BrepEnvelope, GeometryError> {
+    section_with_caps(id, frame, surface, extent, accuracy).map(|(brep, _, _)| brep)
+}
+
+pub(super) fn section_with_caps(
+    id: String,
+    frame: Frame3,
+    surface: SurfaceGeometry,
+    extent: &SectionExtent,
+    accuracy: Accuracy,
+) -> Result<(BrepEnvelope, Option<BuiltFaceId>, BuiltFaceId), GeometryError> {
     let SectionExtent { r0, r1, z0, z1 } = *extent;
     frame.validate()?;
     surface.validate()?;
@@ -87,11 +98,11 @@ pub(super) fn section(
         [[0.0, tau], [z0, z1]],
         lateral_uses(&topology, r0, z0, z1, length),
     )?;
-    if r0 > 0.0 {
-        add_lower_cap(&mut b, f0, bottom, low, r0)?;
-    }
-    add_upper_cap(&mut b, f1, top, high, r1)?;
-    b.finish_solid()
+    let lower = (r0 > 0.0)
+        .then(|| add_lower_cap(&mut b, f0, bottom, low, r0))
+        .transpose()?;
+    let upper = add_upper_cap(&mut b, f1, top, high, r1)?;
+    Ok((b.finish_solid()?, lower, upper))
 }
 
 fn lateral_uses(topology: &SectionTopology, r0: f64, z0: f64, z1: f64, length: f64) -> Vec<Use> {
@@ -145,10 +156,10 @@ fn add_lower_cap(
     bottom: u32,
     low: u32,
     r0: f64,
-) -> Result<(), GeometryError> {
+) -> Result<BuiltFaceId, GeometryError> {
     f0.y = scale(f0.y, -1.0);
     f0.z = scale(f0.z, -1.0);
-    b.face(
+    b.face_id(
         "lower_cap",
         SurfaceGeometry::Plane { frame: f0 },
         [[-r0, r0]; 2],
@@ -172,8 +183,8 @@ fn add_upper_cap(
     top: u32,
     high: u32,
     r1: f64,
-) -> Result<(), GeometryError> {
-    b.face(
+) -> Result<BuiltFaceId, GeometryError> {
+    b.face_id(
         "upper_cap",
         SurfaceGeometry::Plane { frame: f1 },
         [[-r1, r1]; 2],

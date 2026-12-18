@@ -19,7 +19,8 @@ pub use accuracy::Accuracy;
 pub use body_type::BodyType;
 pub use bounds::PatchBounds;
 pub(super) use builder::{
-    boundary, dimensions, padded_uv_bounds, plane_boundary, uv_line, Builder, Use, WireUse,
+    boundary, dimensions, padded_uv_bounds, plane_boundary, uv_line, Builder, BuiltFaceId, Use,
+    WireUse,
 };
 #[cfg(test)]
 pub(super) use builder::{wrapped_sector, SECTOR};

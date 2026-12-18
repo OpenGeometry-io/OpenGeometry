@@ -1,9 +1,10 @@
 use super::candidate::IdKind;
 use super::change_log::ChangeSet;
 use super::error::{ErrorCode, ErrorContext, GraphError};
+use super::extrusion_receipt::{build_extrusion_receipt, ExtrusionReceipt};
 use super::graph::WorldGraph;
 use super::node::EditScope;
-use super::operands::{profile_loop, sweep_path};
+use super::operands::{extrusion_profiles, profile_loop, sweep_path};
 use super::primitive::{check_body_type, check_no_plane, CreateOptions};
 use crate::brep::{BodyType, BrepEnvelope, Similarity3, GROUND};
 use crate::operations::creating::revolve::{self, Axis};
@@ -70,19 +71,8 @@ impl WorldGraph {
                 holes,
                 distance,
             } => {
-                let outer = profile_loop(self, profile, target)?;
-                let holes = holes
-                    .iter()
-                    .map(|hole| {
-                        if hole == profile {
-                            return Err(GraphError::code(
-                                ErrorCode::InvalidParameter,
-                                "hole is the profile",
-                            ));
-                        }
-                        profile_loop(self, hole, target)
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
+                let (outer, holes) =
+                    extrusion_profiles(profile, holes, |id| profile_loop(self, id, target))?;
                 extrude::build(id, outer, holes, *distance, self.accuracy).map_err(GraphError::from)
             }
             CreatingOperation::Sweep {
@@ -125,15 +115,48 @@ impl WorldGraph {
         operation: CreatingOperation,
         options: CreateOptions,
     ) -> Result<(String, ChangeSet), GraphError> {
-        self.try_create_operation(operation, options)
-            .map_err(|error| error.in_context(ErrorContext::Create))
+        self.try_create_operation(operation, options, |graph, id, operation, anchor| {
+            graph
+                .build_operation(id, operation, anchor)
+                .map(|brep| (brep, ()))
+        })
+        .map(|(id, changes, ())| (id, changes))
+        .map_err(|error| error.in_context(ErrorContext::Create))
     }
 
-    fn try_create_operation(
+    pub fn create_operation_with_extrusion_receipt(
         &mut self,
         operation: CreatingOperation,
         options: CreateOptions,
-    ) -> Result<(String, ChangeSet), GraphError> {
+    ) -> Result<(String, ChangeSet, ExtrusionReceipt), GraphError> {
+        self.try_create_operation(operation, options, |graph, id, operation, _| {
+            let CreatingOperation::Extrude {
+                profile,
+                holes,
+                distance,
+            } = operation
+            else {
+                return Err(GraphError::code(
+                    ErrorCode::InvalidParameter,
+                    "an extrusion receipt requires an extrude operation",
+                ));
+            };
+            build_extrusion_receipt(graph, id, profile, holes, *distance)
+        })
+        .map_err(|error| error.in_context(ErrorContext::Create))
+    }
+
+    fn try_create_operation<T>(
+        &mut self,
+        operation: CreatingOperation,
+        options: CreateOptions,
+        build: impl FnOnce(
+            &Self,
+            String,
+            &CreatingOperation,
+            &str,
+        ) -> Result<(BrepEnvelope, T), GraphError>,
+    ) -> Result<(String, ChangeSet, T), GraphError> {
         check_body_type(options.body_type, operation.body_type())?;
         check_no_plane(options.plane)?;
         let anchor = operation.anchor();
@@ -155,7 +178,7 @@ impl WorldGraph {
         };
         let reserved = self.reserve(1, &[])?;
         let shape_id = reserved.shape_ids[0].clone();
-        let brep = self.build_operation(shape_id.clone(), &operation, anchor)?;
+        let (brep, result) = build(self, shape_id.clone(), &operation, anchor)?;
         let kind = IdKind::of_body(brep.body_type()?)?;
         let mut created = None;
         let changes = self.mutate(|draft| {
@@ -176,6 +199,7 @@ impl WorldGraph {
                 GraphError::code(ErrorCode::InvalidTopology, "created body is missing")
             })?,
             changes,
+            result,
         ))
     }
 

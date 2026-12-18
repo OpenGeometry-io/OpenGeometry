@@ -127,14 +127,20 @@ pub(super) fn segment_cross_t2(
     let r = Pt2::new(a2.x - a1.x, a2.z - a1.z);
     let s = Pt2::new(b2.x - b1.x, b2.z - b1.z);
     let denom = cross2(r, s);
-    if denom.abs() <= eps * r.x.hypot(r.z).min(s.x.hypot(s.z)) {
+    let r_len = r.x.hypot(r.z);
+    let s_len = s.x.hypot(s.z);
+    if denom.abs() <= eps * r_len.min(s_len) {
         return None;
     }
     let qp = Pt2::new(b1.x - a1.x, b1.z - a1.z);
     let ta = cross2(qp, s) / denom;
     let tb = cross2(qp, r) / denom;
-    if ta > eps && ta < 1.0 - eps && tb > eps && tb < 1.0 - eps {
-        Some((Pt2::new(a1.x + ta * r.x, a1.z + ta * r.z), ta, tb))
+    let (r_end, s_end) = (eps / r_len, eps / s_len);
+    let from_a2 = cross2(Pt2::new(a2.x - b1.x, a2.z - b1.z), s) / denom;
+    let from_b2 = cross2(Pt2::new(a1.x - b2.x, a1.z - b2.z), r) / denom;
+    if ta > r_end && from_a2 > r_end && tb > s_end && from_b2 > s_end {
+        let point = split_point(a1, a2, r, ta, from_a2, eps);
+        Some((point, ta, tb))
     } else {
         None
     }
@@ -163,7 +169,7 @@ pub(crate) fn winding_number2(p: Pt2, ring: &[Pt2]) -> i32 {
 
 pub(crate) type Edge2 = (Pt2, Pt2);
 
-pub(super) fn point_on_edge_t(a: Pt2, b: Pt2, p: Pt2, eps: f64) -> Option<f64> {
+pub(super) fn point_on_edge_t(a: Pt2, b: Pt2, p: Pt2, eps: f64) -> Option<(Pt2, f64)> {
     let rx = b.x - a.x;
     let rz = b.z - a.z;
     let len2 = rx * rx + rz * rz;
@@ -171,13 +177,25 @@ pub(super) fn point_on_edge_t(a: Pt2, b: Pt2, p: Pt2, eps: f64) -> Option<f64> {
         return None;
     }
     let t = ((p.x - a.x) * rx + (p.z - a.z) * rz) / len2;
-    if t <= eps || t >= 1.0 - eps {
+    let end = eps / len2.sqrt();
+    let from_b = ((b.x - p.x) * rx + (b.z - p.z) * rz) / len2;
+    if t <= end || from_b <= end {
         return None;
     }
-    if (a.x + t * rx - p.x).hypot(a.z + t * rz - p.z) < eps {
-        Some(t)
+    let projected = split_point(a, b, Pt2::new(rx, rz), t, from_b, eps);
+    if (projected.x - p.x).hypot(projected.z - p.z) < eps {
+        Some((projected, t))
     } else {
         None
+    }
+}
+
+fn split_point(a: Pt2, b: Pt2, direction: Pt2, t: f64, from_b: f64, eps: f64) -> Pt2 {
+    let point = Pt2::new(a.x + t * direction.x, a.z + t * direction.z);
+    if (point.x - b.x).hypot(point.z - b.z) <= eps {
+        Pt2::new(b.x - from_b * direction.x, b.z - from_b * direction.z)
+    } else {
+        point
     }
 }
 
