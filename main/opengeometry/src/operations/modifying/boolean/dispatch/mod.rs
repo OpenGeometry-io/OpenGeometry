@@ -1,4 +1,5 @@
 mod handler_id;
+pub(super) mod lineage;
 mod table;
 mod trace;
 
