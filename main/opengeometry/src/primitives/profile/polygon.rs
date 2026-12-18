@@ -10,11 +10,12 @@ fn signed_area(points: &[[f64; 2]]) -> f64 {
         * 0.5
 }
 
-pub(crate) fn orient_profile_loop(mut points: Vec<[f64; 2]>, ccw: bool) -> Vec<[f64; 2]> {
-    if (signed_area(&points) > 0.0) != ccw {
+pub(crate) fn orient_profile_loop(points: &mut [[f64; 2]], ccw: bool) -> bool {
+    let reversed = (signed_area(points) > 0.0) != ccw;
+    if reversed {
         points.reverse();
     }
-    points
+    reversed
 }
 
 fn segment_distance(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
