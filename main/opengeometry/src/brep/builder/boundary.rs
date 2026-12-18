@@ -1,7 +1,8 @@
 use super::brep_builder::{Builder, Use};
-use crate::brep::error::GeometryError;
+use crate::brep::error::{missing, GeometryError};
 use crate::brep::frame::Frame3;
-use crate::brep::geometry::CurveGeometry;
+use crate::brep::frame::UV;
+use crate::brep::geometry::{Curve, CurveGeometry, Surface, SurfaceGeometry};
 use crate::brep::pcurve::PcurveGeometry;
 use crate::brep::topology::{EdgeGeometry, Orientation};
 use crate::math::{dot, scale, sub, Point3};
@@ -15,7 +16,7 @@ pub(crate) fn dimensions(values: &[f64]) -> Result<(), GeometryError> {
     Ok(())
 }
 
-pub(crate) fn plane_boundary(
+pub fn plane_boundary(
     builder: &Builder,
     frame: Frame3,
     edge: u32,
@@ -23,8 +24,19 @@ pub(crate) fn plane_boundary(
     to: u32,
     sense: Orientation,
 ) -> Result<Use, GeometryError> {
-    let curve = match builder.brep.topology.edges[edge as usize].geometry {
-        EdgeGeometry::Curve { curve, .. } => &builder.brep.geometry.curves[curve as usize],
+    let brep = &builder.brep;
+    let geometry = &brep
+        .topology
+        .edges
+        .get(edge as usize)
+        .ok_or_else(|| missing("edge", edge))?
+        .geometry;
+    let curve = match *geometry {
+        EdgeGeometry::Curve { curve, .. } => brep
+            .geometry
+            .curves
+            .get(curve as usize)
+            .ok_or_else(|| missing("curve", curve))?,
         _ => {
             return Err(GeometryError::InvalidGeometry(
                 "collapsed planar boundary".into(),
@@ -36,20 +48,20 @@ pub(crate) fn plane_boundary(
         CurveGeometry::Line { origin, direction } => {
             uv_line(local(sub(*origin, frame.origin)), local(*direction))
         }
-        CurveGeometry::Circle { frame: c, radius } => PcurveGeometry::Conic2 {
-            origin: local(sub(c.origin, frame.origin)),
-            axis_a: local(scale(c.x, *radius)),
-            axis_b: local(scale(c.y, *radius)),
-        },
+        CurveGeometry::Circle { frame: c, radius } => uv_conic(
+            local(sub(c.origin, frame.origin)),
+            local(scale(c.x, *radius)),
+            local(scale(c.y, *radius)),
+        ),
         CurveGeometry::Ellipse {
             frame: c,
             major_radius,
             minor_radius,
-        } => PcurveGeometry::Conic2 {
-            origin: local(sub(c.origin, frame.origin)),
-            axis_a: local(scale(c.x, *major_radius)),
-            axis_b: local(scale(c.y, *minor_radius)),
-        },
+        } => uv_conic(
+            local(sub(c.origin, frame.origin)),
+            local(scale(c.x, *major_radius)),
+            local(scale(c.y, *minor_radius)),
+        ),
         _ => {
             return Err(GeometryError::UnsupportedGeometry(
                 "planar primitive boundary".into(),
@@ -59,22 +71,107 @@ pub(crate) fn plane_boundary(
     Ok(boundary(edge, from, to, sense, pcurve))
 }
 
-pub(crate) fn uv_line(origin: [f64; 2], direction: [f64; 2]) -> PcurveGeometry {
-    PcurveGeometry::Line2 { origin, direction }
-}
-pub(crate) fn boundary(
+const PROJECTION_SAMPLES: usize = 64;
+
+pub fn projected_boundary(
+    builder: &Builder,
+    surface: &SurfaceGeometry,
     edge: u32,
     from: u32,
     to: u32,
     sense: Orientation,
-    pcurve: PcurveGeometry,
+    hint: Option<UV>,
+) -> Result<Use, GeometryError> {
+    let geometry = &builder
+        .brep
+        .topology
+        .edges
+        .get(edge as usize)
+        .ok_or_else(|| missing("edge", edge))?
+        .geometry;
+    let EdgeGeometry::Curve { curve, range } = *geometry else {
+        return Err(GeometryError::InvalidGeometry(
+            "collapsed projected boundary".into(),
+        ));
+    };
+    let evaluator = builder.brep.geometry.curve(curve)?;
+    let at = |i: usize| range.lo + range.width() * i as f64 / PROJECTION_SAMPLES as f64;
+    let mut uv: Vec<UV> = Vec::with_capacity(PROJECTION_SAMPLES + 1);
+    for i in 0..=PROJECTION_SAMPLES {
+        let previous = uv.last().copied().or(hint);
+        uv.push(surface.project(evaluator.point_at(at(i))?, previous)?);
+    }
+    let (start, end) = (uv[0], uv[PROJECTION_SAMPLES]);
+    let width = range.width();
+    let rate: UV = std::array::from_fn(|axis| {
+        if width > 0.0 {
+            (end[axis] - start[axis]) / width
+        } else {
+            0.0
+        }
+    });
+    let periods = surface.charts()[0].periods;
+    for (i, sample) in uv.iter().enumerate() {
+        for axis in 0..2 {
+            let guess = start[axis] + rate[axis] * (at(i) - range.lo);
+            if periods[axis].is_some_and(|period| (guess - sample[axis]).abs() >= period / 4.0) {
+                return Err(GeometryError::UnsupportedGeometry(
+                    "projected boundary winds unevenly around a periodic surface".into(),
+                ));
+            }
+        }
+    }
+    let pcurve = PcurveGeometry::ProjectedCurve {
+        curve,
+        surface: builder.brep.geometry.surfaces.len() as u32,
+        chart: 0,
+        uv_hint: start,
+        uv_rate: rate,
+        parameter_origin: range.lo,
+    };
+    Ok(boundary(edge, from, to, sense, pcurve))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UvCurve(PcurveGeometry);
+
+impl From<PcurveGeometry> for UvCurve {
+    fn from(pcurve: PcurveGeometry) -> Self {
+        Self(pcurve)
+    }
+}
+
+impl From<UvCurve> for PcurveGeometry {
+    fn from(curve: UvCurve) -> Self {
+        curve.0
+    }
+}
+
+pub fn uv_line(origin: [f64; 2], direction: [f64; 2]) -> UvCurve {
+    UvCurve(PcurveGeometry::Line2 { origin, direction })
+}
+
+pub fn uv_conic(origin: [f64; 2], axis_a: [f64; 2], axis_b: [f64; 2]) -> UvCurve {
+    UvCurve(PcurveGeometry::Conic2 {
+        origin,
+        axis_a,
+        axis_b,
+    })
+}
+
+pub fn boundary(
+    edge: u32,
+    from: u32,
+    to: u32,
+    sense: Orientation,
+    pcurve: impl Into<UvCurve>,
 ) -> Use {
     Use {
         edge,
         from,
         to,
         sense,
-        pcurve,
+        pcurve: pcurve.into().0,
     }
 }
 
