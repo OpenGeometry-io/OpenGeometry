@@ -40,6 +40,7 @@ pub use graph::WorldGraph;
 pub use instancing::CopyOptions;
 pub use journal::MarkStats;
 pub use mirror::MirrorPlane;
+pub(crate) use node::NodeKind;
 pub use node::{EditScope, MarkId, Node};
 pub use operation_lineage::{
     LineageFace, LineageFaceRef, LineageInput, LineageOrigin, LineageOutput, ModifyingOperation,

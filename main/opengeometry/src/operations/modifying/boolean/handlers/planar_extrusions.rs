@@ -5,7 +5,7 @@ use crate::operations::modifying::boolean::assembly::{
     append_analytic_input, finish_analytic_result,
 };
 use crate::operations::modifying::boolean::operands::{
-    brep_face_source, full_planar_extrusion, prismatic_face_provenance, prismatic_gap,
+    brep_face_source, prevalidated_planar_extrusion, prismatic_face_provenance, prismatic_gap,
     prismatic_profile_sources, profiles_match, region_profiles, unique_sources,
     PrismaticAxialSegment, PrismaticInput,
 };
@@ -24,8 +24,8 @@ pub(crate) fn boolean_planar_extrusions(
     operation: BooleanOp,
     id: String,
 ) -> Result<BooleanResult, GeometryError> {
-    let a = full_planar_extrusion(a)?;
-    let b = full_planar_extrusion(b)?;
+    let a = prevalidated_planar_extrusion(a)?;
+    let b = prevalidated_planar_extrusion(b)?;
     let accuracy = Accuracy::combined(a.brep.accuracy, b.brep.accuracy);
     if dot(a.frame.z, b.frame.z) < 1.0 - 1.0e-12 {
         return Err(prismatic_gap());

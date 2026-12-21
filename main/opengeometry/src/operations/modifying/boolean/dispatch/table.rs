@@ -2,15 +2,18 @@ use super::handler_id::HandlerId;
 use super::trace::{record_handler, record_optional, Trace};
 use crate::brep::{BrepEnvelope, GeometryError, SurfaceGeometry};
 use crate::operations::modifying::boolean::handlers::{
-    boolean_boxes, boolean_cylinders, boolean_planar_extrusions, boolean_planar_polyhedra,
-    boolean_rectilinear, boolean_spheres, conic_box_containment, conic_containment_boolean,
-    cylinder_box_boolean, cylinder_conic_containment, generic_multiple_closed_loops_boolean,
+    boolean_cylinders, boolean_planar_extrusions, boolean_planar_polyhedra, boolean_spheres,
+    conic_box_containment, conic_containment_boolean, cylinder_box_boolean,
+    cylinder_conic_containment, generic_multiple_closed_loops_boolean,
     generic_non_intersecting_boolean, generic_single_closed_loop_boolean,
     generic_two_sided_cutter_band_subtraction, prismatic_curved_boolean, sphere_box_boolean,
     sphere_conic_containment, sphere_cylinder_boolean, sphere_torus_containment,
     subtract_arc_extrusion_from_planar_solid, subtract_half_space_from_arc_extrusion,
     subtract_layered_extrusions, subtract_vertical_arc_extrusion, torus_box_containment,
     torus_conic_containment, torus_containment_boolean, torus_cylinder_containment,
+};
+use crate::operations::modifying::boolean::handlers::{
+    prevalidated_boolean_boxes, prevalidated_boolean_rectilinear,
 };
 use crate::operations::modifying::boolean::operands::all_planar;
 use crate::operations::modifying::boolean::types::{BooleanOp, BooleanResult};
@@ -147,7 +150,7 @@ fn dispatch_boxes(
     operation: BooleanOp,
     id: String,
 ) -> Result<BooleanResult, GeometryError> {
-    boolean_boxes(a, b, operation, id)
+    prevalidated_boolean_boxes(a, b, operation, id)
 }
 
 fn dispatch_rectilinear(
@@ -156,7 +159,7 @@ fn dispatch_rectilinear(
     operation: BooleanOp,
     id: String,
 ) -> Result<BooleanResult, GeometryError> {
-    boolean_rectilinear(a, b, operation, id)
+    prevalidated_boolean_rectilinear(a, b, operation, id)
 }
 
 fn dispatch_layered(

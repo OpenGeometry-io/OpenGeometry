@@ -2,7 +2,9 @@ use super::error::{ErrorCode, ErrorContext, ErrorDetails, GraphError};
 use super::graph::WorldGraph;
 use super::node::NodeKind;
 use super::placement::is_identity;
-use crate::brep::{placed, BodyType, BrepEnvelope, Frame3, GeometryError, Similarity3};
+use crate::brep::{
+    prevalidated_placed, BodyType, BrepEnvelope, Frame3, GeometryError, Similarity3,
+};
 use crate::exchange::{
     export_bodies, StepBodyInput, StepExportFailure, StepExportReport, StepSkipped,
 };
@@ -197,7 +199,7 @@ impl WorldGraph {
             let mut brep = if is_identity(placement) {
                 (*shape.brep).clone()
             } else {
-                placed(&shape.brep, placement.frame, placement.scale).map_err(
+                prevalidated_placed(&shape.brep, placement.frame, placement.scale).map_err(
                     |error| match error {
                         GeometryError::LimitExceeded(message) => GraphError::with_details(
                             ErrorCode::LimitExceeded,

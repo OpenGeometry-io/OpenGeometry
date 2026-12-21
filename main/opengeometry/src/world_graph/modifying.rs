@@ -5,7 +5,7 @@ use super::node::EditScope;
 use super::operation_lineage::{BoundInput, ModifyingOperation, OperateLineage, PendingLineage};
 use super::placement::is_identity;
 use super::shape_store::ShapeId;
-use crate::brep::{placed, BodyType, BrepEnvelope, GeometryError, GeometryQuality};
+use crate::brep::{prevalidated_placed, BodyType, BrepEnvelope, GeometryError, GeometryQuality};
 use crate::operations::modifying::boolean::{
     multi_tool_boolean, multi_tool_boolean_with_lineage, BooleanOp, BooleanResult,
     MultiToolOutcome, OperandSlot, UnsupportedLineage,
@@ -101,6 +101,7 @@ impl WorldGraph {
             shape.revision = revision;
             shape.edge_keys.clear();
             shape.report = Some(report);
+            draft.note_validated(shape_id);
             Ok(())
         })
     }
@@ -120,7 +121,7 @@ impl WorldGraph {
             ));
         }
         let target_shape = self.ensure_editable(target, scope)?;
-        validate_solid(&target_shape.brep)?;
+        check_stored_solid(&target_shape.brep)?;
         let target_node = self.node(target)?;
         let shape_id = target_node
             .shape
@@ -171,7 +172,6 @@ impl WorldGraph {
         }
         validate_solid(&result.brep)?;
         result.brep.revision = revision;
-        result.brep.validate()?;
         Ok(Operated {
             result,
             handlers,
@@ -206,7 +206,7 @@ impl WorldGraph {
                 ));
             }
             let shape = self.shape(tool)?;
-            validate_solid(&shape.brep)?;
+            check_stored_solid(&shape.brep)?;
             let transform = self.relative_placement(tool, target)?;
             if transform.scale.to_bits() != 1.0f64.to_bits() {
                 return Err(GraphError::code(
@@ -217,7 +217,7 @@ impl WorldGraph {
             let mut brep = if is_identity(transform) {
                 (*shape.brep).clone()
             } else {
-                placed(&shape.brep, transform.frame, 1.0)?
+                prevalidated_placed(&shape.brep, transform.frame, 1.0)?
             };
             if !mapped_shapes.insert(tool_node.shape.clone()) {
                 for face in &mut brep.topology.faces {
@@ -240,7 +240,12 @@ impl WorldGraph {
 }
 
 pub(super) fn validate_solid(body: &BrepEnvelope) -> Result<(), GraphError> {
-    if body.body_type()? != BodyType::Solid {
+    body.validate()?;
+    check_stored_solid(body)
+}
+
+fn check_stored_solid(body: &BrepEnvelope) -> Result<(), GraphError> {
+    if body.prevalidated_body_type()? != BodyType::Solid {
         return Err(GraphError::code(
             ErrorCode::InvalidOperand,
             "boolean operand is not a solid",

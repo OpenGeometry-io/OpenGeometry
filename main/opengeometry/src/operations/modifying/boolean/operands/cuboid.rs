@@ -39,6 +39,13 @@ pub(crate) fn rectilinear_input<'a>(
     axes: Frame3,
 ) -> Result<BoxInput<'a>, GeometryError> {
     brep.validate()?;
+    prevalidated_rectilinear_input(brep, axes)
+}
+
+pub(crate) fn prevalidated_rectilinear_input<'a>(
+    brep: &'a BrepEnvelope,
+    axes: Frame3,
+) -> Result<BoxInput<'a>, GeometryError> {
     if !matches!(brep.quality, GeometryQuality::Analytic)
         || brep.geometry.surfaces.is_empty()
         || brep.solids.is_empty()
@@ -132,6 +139,10 @@ pub(crate) fn containing_faces(
 
 pub(crate) fn full_box(brep: &BrepEnvelope) -> Result<BoxInput<'_>, GeometryError> {
     brep.validate()?;
+    prevalidated_full_box(brep)
+}
+
+pub(crate) fn prevalidated_full_box(brep: &BrepEnvelope) -> Result<BoxInput<'_>, GeometryError> {
     let t = &brep.topology;
     if !matches!(brep.quality, GeometryQuality::Analytic)
         || [
