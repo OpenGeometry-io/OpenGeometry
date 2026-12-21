@@ -194,8 +194,8 @@ impl Builder {
         key: &str,
         surface: SurfaceGeometry,
         bounds: [[f64; 2]; 2],
-        outer_uses: Vec<Use>,
-        hole_uses: Vec<Vec<Use>>,
+        mut outer_uses: Vec<Use>,
+        mut hole_uses: Vec<Vec<Use>>,
     ) -> Result<u32, GeometryError> {
         let uv_bounds = [
             Interval::new(bounds[0][0], bounds[0][1])?,
@@ -203,6 +203,11 @@ impl Builder {
         ];
         self.check_loops(std::iter::once(&outer_uses).chain(&hole_uses))?;
         let surface_id = self.brep.geometry.surfaces.len() as u32;
+        for u in outer_uses.iter_mut().chain(hole_uses.iter_mut().flatten()) {
+            if let PcurveGeometry::ProjectedCurve { surface, .. } = &mut u.pcurve {
+                *surface = surface_id;
+            }
+        }
         self.brep.geometry.surfaces.push(surface);
         let face = self.brep.topology.faces.len() as u32;
         let outer = self.write_loop(face, false, outer_uses);
@@ -263,6 +268,7 @@ impl Builder {
             outer_shell: 0,
             cavity_shells: Vec::new(),
         });
+        self.brep.orient_loops()?;
         self.brep.validate()?;
         Ok(self.brep)
     }

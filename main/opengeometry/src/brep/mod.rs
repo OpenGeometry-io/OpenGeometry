@@ -18,10 +18,14 @@ mod validate;
 pub use accuracy::Accuracy;
 pub use body_type::BodyType;
 pub use bounds::PatchBounds;
-pub use builder::{boundary, plane_boundary, uv_conic, uv_line, Builder, Use, UvCurve};
+pub use builder::{
+    boundary, plane_boundary, projected_boundary, uv_conic, uv_line, Builder, Use, UvCurve,
+};
 pub(super) use builder::{dimensions, padded_uv_bounds, BuiltFaceId, WireUse};
-pub(super) use error::coverage_gap;
+#[cfg(test)]
+pub(super) use builder::{wrapped_sector, SECTOR};
 pub use error::GeometryError;
+pub(super) use error::{coverage_gap, unsupported_conoid, unsupported_wrapped};
 pub use frame::Frame3;
 pub(super) use frame::{checked, unit, UVBox, GROUND, UV};
 pub(super) use geometry::{
@@ -29,8 +33,8 @@ pub(super) use geometry::{
     TraceAnchor,
 };
 pub use geometry::{
-    CurveGeometry, GeometryStore, IntersectionPoint, Surface, SurfaceChart, SurfaceGeometry,
-    SurfaceJet2,
+    conoid_ellipse, CurveGeometry, GeometryStore, IntersectionPoint, Surface, SurfaceChart,
+    SurfaceGeometry, SurfaceJet2, Wrap,
 };
 pub(super) use pcurve::{period_lifted_uv, IntersectionSide, PcurveGeometry};
 pub use placement::{mirror::mirrored, placed};
