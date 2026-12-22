@@ -8,7 +8,7 @@ use crate::brep::{
 use crate::geom2d::{Pt2, RingRegion};
 use crate::math::{cross, dot, scale, sub, Point3};
 use crate::operations::modifying::boolean::operands::{
-    all_planar, brep_face_source, full_planar_extrusion,
+    all_planar, brep_face_source, prevalidated_planar_extrusion,
 };
 use crate::operations::modifying::boolean::types::{BooleanOp, BooleanResult};
 use crate::query::face_contains_uv;
@@ -27,8 +27,7 @@ pub(crate) fn subtract_layered_extrusions(
     cutter: &BrepEnvelope,
     id: String,
 ) -> Result<BooleanResult, GeometryError> {
-    host.validate()?;
-    let b = full_planar_extrusion(cutter)?;
+    let b = prevalidated_planar_extrusion(cutter)?;
     if !all_planar(host)
         || host
             .geometry

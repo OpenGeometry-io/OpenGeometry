@@ -52,6 +52,7 @@ impl WorldGraph {
             next_generation: self.next_generation,
             next_og_ids: self.next_og_ids,
             affected: BTreeSet::new(),
+            validated: Vec::new(),
         }
     }
 
@@ -74,8 +75,7 @@ impl WorldGraph {
     }
 
     fn precision_guard(&self, brep: &BrepEnvelope) -> Result<(), GraphError> {
-        brep.validate()?;
-        if let Some(bounds) = brep.bounds()? {
+        if let Some(bounds) = brep.bounds_unchecked()? {
             let corner: Point3 = std::array::from_fn(|axis| {
                 bounds.axes[axis].lo.abs().max(bounds.axes[axis].hi.abs())
             });
@@ -161,6 +161,9 @@ impl WorldGraph {
                 .get(id)
                 .is_none_or(|old| !Arc::ptr_eq(&old.brep, &shape.brep));
             if changed {
+                if !draft.is_validated(&shape.brep) {
+                    shape.brep.validate()?;
+                }
                 self.precision_guard(&shape.brep)?;
                 let expected = self
                     .shapes
@@ -277,13 +280,11 @@ impl WorldGraph {
             .filter(uses)
             .map(|node| (node.og_id.as_str(), node))
             .collect();
-        if scan_untouched {
+        if let Some(ids) = self.shape_nodes.get(shape_id).filter(|_| scan_untouched) {
             users.extend(
-                self.nodes
-                    .iter()
-                    .filter(|(id, _)| !draft.nodes.edits.contains_key(*id))
-                    .map(|(_, node)| node)
-                    .filter(uses)
+                ids.iter()
+                    .filter(|id| !draft.nodes.edits.contains_key(*id))
+                    .filter_map(|id| self.nodes.get(id))
                     .map(|node| (node.og_id.as_str(), node)),
             );
         }

@@ -33,6 +33,7 @@ pub use geometry::{
     SurfaceJet2,
 };
 pub(super) use pcurve::{period_lifted_uv, IntersectionSide, PcurveGeometry};
+pub(crate) use placement::prevalidated_placed;
 pub use placement::{mirror::mirrored, placed};
 pub use similarity::Similarity3;
 #[cfg(test)]

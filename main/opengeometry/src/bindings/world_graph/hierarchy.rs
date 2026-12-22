@@ -1,10 +1,25 @@
 use super::{changed, check_copy, created, serialise, OGWorldGraph};
 use crate::bindings::{errors, params};
 use crate::brep::{BodyType, BrepEnvelope, GeometryError};
-use crate::world_graph::CopyOptions;
+use crate::world_graph::{CopyOptions, NodeKind};
+use serde::Serialize;
 use std::sync::Arc;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::JsValue;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NodePayload<'a> {
+    body_type: Option<String>,
+    children: &'a [String],
+    generation: u32,
+    handle: u32,
+    kind: NodeKind,
+    og_id: &'a str,
+    parent: Option<&'a str>,
+    shape_id: Option<&'a str>,
+    shape_revision: Option<u64>,
+}
 
 #[wasm_bindgen]
 impl OGWorldGraph {
@@ -27,17 +42,17 @@ impl OGWorldGraph {
             .transpose()
             .map_err(|error| errors::json(error.into()))?
             .map(|kind| format!("{kind:?}"));
-        serialise(&serde_json::json!({
-            "ogId": node.og_id,
-            "handle": node.handle,
-            "generation": node.generation,
-            "parent": node.parent,
-            "children": node.children,
-            "kind": node.kind,
-            "shapeId": node.shape,
-            "shapeRevision": shape.map(|value| value.revision),
-            "bodyType": body_type,
-        }))
+        serialise(&NodePayload {
+            body_type,
+            children: &node.children,
+            generation: node.generation,
+            handle: node.handle,
+            kind: node.kind,
+            og_id: &node.og_id,
+            parent: node.parent.as_deref(),
+            shape_id: node.shape.as_deref(),
+            shape_revision: shape.map(|value| value.revision),
+        })
     }
 
     #[wasm_bindgen(js_name = nodeByHandle)]
@@ -138,7 +153,7 @@ impl OGWorldGraph {
                 return Ok(*kind);
             }
         }
-        let kind = brep.body_type()?;
+        let kind = brep.prevalidated_body_type()?;
         if cache.len() >= self.prune_body_types_at.get() {
             cache.retain(|_, (cached, _)| cached.strong_count() > 0);
             self.prune_body_types_at.set(2 * cache.len().max(32));

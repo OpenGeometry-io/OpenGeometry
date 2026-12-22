@@ -200,7 +200,7 @@ fn accuracy_and_bounds(
         cutter.validate()?;
         accuracy = Accuracy::combined(accuracy, cutter.accuracy);
         bounds.push(
-            cutter.bounds()?.ok_or_else(|| {
+            cutter.bounds_unchecked()?.ok_or_else(|| {
                 GeometryError::InvalidGeometry("planar cutter has no bounds".into())
             })?,
         );

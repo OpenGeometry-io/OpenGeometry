@@ -121,6 +121,10 @@ impl SurfaceGeometry {
 
     fn check_uv(&self, uv: UV) -> Result<(), GeometryError> {
         self.validate()?;
+        self.check_parameter(uv)
+    }
+
+    fn check_parameter(&self, uv: UV) -> Result<(), GeometryError> {
         for x in uv {
             finite(x)?;
         }
@@ -132,6 +136,100 @@ impl SurfaceGeometry {
             ));
         }
         Ok(())
+    }
+
+    pub(crate) fn prevalidated_point(&self, uv: UV) -> Result<Point3, GeometryError> {
+        if let Self::Plane { frame } = self {
+            self.check_parameter(uv)?;
+            return checked(frame.point([uv[0], uv[1], 0.0]));
+        }
+        Ok(self.prevalidated_derivatives(uv)?.point)
+    }
+
+    pub(crate) fn prevalidated_derivatives(&self, uv: UV) -> Result<SurfaceJet2, GeometryError> {
+        self.check_parameter(uv)?;
+        self.jet(uv)
+    }
+
+    fn jet(&self, uv: UV) -> Result<SurfaceJet2, GeometryError> {
+        let turn = || {
+            let (su, cu) = uv[0].sin_cos();
+            let (sv, cv) = uv[1].sin_cos();
+            ([cu, su, 0.0], [-su, cu, 0.0], sv, cv)
+        };
+        let z = [0.0, 0.0, 1.0];
+        let zero = [0.0; 3];
+        let (p, du, dv, duu, duv, dvv) = match self {
+            Self::Plane { .. } => (
+                [uv[0], uv[1], 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                zero,
+                zero,
+                zero,
+            ),
+            Self::Sphere { radius: r, .. } => {
+                let (radial, tangent, sv, cv) = turn();
+                let p = add(scale(radial, r * cv), scale(z, r * sv));
+                (
+                    p,
+                    scale(tangent, r * cv),
+                    add(scale(radial, -r * sv), scale(z, r * cv)),
+                    scale(radial, -r * cv),
+                    scale(tangent, -r * sv),
+                    scale(p, -1.0),
+                )
+            }
+            Self::Cylinder { radius: r, .. } => {
+                let (radial, tangent, ..) = turn();
+                (
+                    add(scale(radial, *r), scale(z, uv[1])),
+                    scale(tangent, *r),
+                    z,
+                    scale(radial, -r),
+                    zero,
+                    zero,
+                )
+            }
+            Self::Cone { semi_angle, .. } => {
+                let (radial, tangent, ..) = turn();
+                let k = semi_angle.tan();
+                let r = uv[1] * k;
+                (
+                    add(scale(radial, r), scale(z, uv[1])),
+                    scale(tangent, r),
+                    add(scale(radial, k), z),
+                    scale(radial, -r),
+                    scale(tangent, k),
+                    zero,
+                )
+            }
+            Self::Torus {
+                major_radius: r,
+                minor_radius: a,
+                ..
+            } => {
+                let (radial, tangent, sv, cv) = turn();
+                let b = r + a * cv;
+                (
+                    add(scale(radial, b), scale(z, a * sv)),
+                    scale(tangent, b),
+                    add(scale(radial, -a * sv), scale(z, a * cv)),
+                    scale(radial, -b),
+                    scale(tangent, -a * sv),
+                    add(scale(radial, -a * cv), scale(z, -a * sv)),
+                )
+            }
+        };
+        let f = self.frame();
+        Ok(SurfaceJet2 {
+            point: checked(f.point(p))?,
+            du: checked(f.vector(du))?,
+            dv: checked(f.vector(dv))?,
+            duu: checked(f.vector(duu))?,
+            duv: checked(f.vector(duv))?,
+            dvv: checked(f.vector(dvv))?,
+        })
     }
 
     pub(crate) fn parameter_in_domain(&self, uv: UV) -> bool {
@@ -154,77 +252,7 @@ impl Surface for SurfaceGeometry {
 
     fn derivatives(&self, uv: UV) -> Result<SurfaceJet2, GeometryError> {
         self.check_uv(uv)?;
-        let (su, cu) = uv[0].sin_cos();
-        let (sv, cv) = uv[1].sin_cos();
-        let radial = [cu, su, 0.0];
-        let tangent = [-su, cu, 0.0];
-        let z = [0.0, 0.0, 1.0];
-        let zero = [0.0; 3];
-        let (p, du, dv, duu, duv, dvv) = match self {
-            Self::Plane { .. } => (
-                [uv[0], uv[1], 0.0],
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-                zero,
-                zero,
-                zero,
-            ),
-            Self::Sphere { radius: r, .. } => {
-                let p = add(scale(radial, r * cv), scale(z, r * sv));
-                (
-                    p,
-                    scale(tangent, r * cv),
-                    add(scale(radial, -r * sv), scale(z, r * cv)),
-                    scale(radial, -r * cv),
-                    scale(tangent, -r * sv),
-                    scale(p, -1.0),
-                )
-            }
-            Self::Cylinder { radius: r, .. } => (
-                add(scale(radial, *r), scale(z, uv[1])),
-                scale(tangent, *r),
-                z,
-                scale(radial, -r),
-                zero,
-                zero,
-            ),
-            Self::Cone { semi_angle, .. } => {
-                let k = semi_angle.tan();
-                let r = uv[1] * k;
-                (
-                    add(scale(radial, r), scale(z, uv[1])),
-                    scale(tangent, r),
-                    add(scale(radial, k), z),
-                    scale(radial, -r),
-                    scale(tangent, k),
-                    zero,
-                )
-            }
-            Self::Torus {
-                major_radius: r,
-                minor_radius: a,
-                ..
-            } => {
-                let b = r + a * cv;
-                (
-                    add(scale(radial, b), scale(z, a * sv)),
-                    scale(tangent, b),
-                    add(scale(radial, -a * sv), scale(z, a * cv)),
-                    scale(radial, -b),
-                    scale(tangent, -a * sv),
-                    add(scale(radial, -a * cv), scale(z, -a * sv)),
-                )
-            }
-        };
-        let f = self.frame();
-        Ok(SurfaceJet2 {
-            point: checked(f.point(p))?,
-            du: checked(f.vector(du))?,
-            dv: checked(f.vector(dv))?,
-            duu: checked(f.vector(duu))?,
-            duv: checked(f.vector(duv))?,
-            dvv: checked(f.vector(dvv))?,
-        })
+        self.jet(uv)
     }
 
     fn normal_at(&self, uv: UV) -> Result<Point3, GeometryError> {
@@ -315,11 +343,11 @@ impl Surface for SurfaceGeometry {
         self.check_uv([domain[0].hi, domain[1].hi])?;
         let [u, v] = domain;
         let zero = Interval::point(0.0)?;
-        let c = u.cos()?;
-        let s = u.sin()?;
+        let turn = || -> Result<(Interval, Interval), GeometryError> { Ok((u.cos()?, u.sin()?)) };
         let local = match self {
             Self::Plane { .. } => [u, v, zero],
             Self::Sphere { radius, .. } => {
+                let (c, s) = turn()?;
                 let r = Interval::point(*radius)?;
                 let cv = v.cos()?.mul_interval(r)?;
                 [
@@ -329,10 +357,12 @@ impl Surface for SurfaceGeometry {
                 ]
             }
             Self::Cylinder { radius, .. } => {
+                let (c, s) = turn()?;
                 let r = Interval::point(*radius)?;
                 [c.mul_interval(r)?, s.mul_interval(r)?, v]
             }
             Self::Cone { semi_angle, .. } => {
+                let (c, s) = turn()?;
                 let angle = Interval::point(*semi_angle)?;
                 let k = angle.sin()?.div_interval(angle.cos()?)?;
                 let r = v.mul_interval(k)?;
@@ -343,6 +373,7 @@ impl Surface for SurfaceGeometry {
                 minor_radius,
                 ..
             } => {
+                let (c, s) = turn()?;
                 let a = Interval::point(*minor_radius)?;
                 let r = Interval::point(*major_radius)?.add_interval(v.cos()?.mul_interval(a)?)?;
                 [

@@ -190,7 +190,8 @@ impl WorldGraph {
                     "reserved shape id changed",
                 ));
             }
-            draft.add_body(&id, shape_id, brep, Vec::new(), &parent, local)?;
+            draft.add_body(&id, shape_id.clone(), brep, Vec::new(), &parent, local)?;
+            draft.note_validated(&shape_id);
             created = Some(id);
             Ok(())
         })?;

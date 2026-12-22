@@ -1,6 +1,6 @@
 use crate::brep::error::{invalid, GeometryError};
 use crate::brep::frame::UV;
-use crate::brep::geometry::{Curve, CurveGeometry, Surface, SurfaceGeometry};
+use crate::brep::geometry::{CurveGeometry, Surface, SurfaceGeometry};
 use crate::brep::pcurve::{IntersectionSide, PcurveGeometry};
 use crate::brep::topology::{BrepEnvelope, Edge, EdgeGeometry, Face, HalfEdge, Orientation};
 use crate::math::{add, norm, scale, sub, Point3};
@@ -31,9 +31,11 @@ impl BrepEnvelope {
                     return Err(invalid("lift on nonperiodic chart axis"));
                 }
             }
-            let p = surface.point_at(uv)?;
+            let p = surface.prevalidated_point(uv)?;
             let expected = match edge.geometry {
-                EdgeGeometry::Curve { curve, .. } => self.geometry.curve(curve)?.point_at(t)?,
+                EdgeGeometry::Curve { curve, .. } => {
+                    self.geometry.curve(curve)?.prevalidated_point(t)?
+                }
                 EdgeGeometry::Collapsed { vertex } => {
                     self.topology.vertices[vertex as usize].position
                 }
@@ -124,7 +126,7 @@ impl BrepEnvelope {
         )?;
         let surface = self.geometry.surface(face.surface)?;
         let chart = &surface.charts()[face.trim.chart as usize];
-        let jet = surface.derivatives(ua)?;
+        let jet = surface.prevalidated_derivatives(ua)?;
         let mut displacement = [0.0; 2];
         for j in 0..2 {
             displacement[j] = ua[j] - ub[j];
@@ -155,7 +157,7 @@ fn check_uv_bounds(
         let clipped = std::array::from_fn(|axis| {
             uv[axis].clamp(face.trim.uv_bounds[axis].lo, face.trim.uv_bounds[axis].hi)
         });
-        let jet = surface.derivatives(clipped)?;
+        let jet = surface.prevalidated_derivatives(clipped)?;
         for axis in 0..2 {
             let excess = (uv[axis] - clipped[axis]).abs();
             let metric = norm(if axis == 0 { jet.du } else { jet.dv });
@@ -173,7 +175,7 @@ fn check_uv_bounds(
                 )));
             }
         }
-        if norm(sub(surface.point_at(clipped)?, p)) > tolerance {
+        if norm(sub(surface.prevalidated_point(clipped)?, p)) > tolerance {
             return Err(invalid(format!(
                 "pcurve on halfedge {} leaves face {} UV bounds at [{}, {}]",
                 h.id, face.id, uv[0], uv[1]

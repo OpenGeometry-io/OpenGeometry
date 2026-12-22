@@ -3,7 +3,7 @@ use super::graph::WorldGraph;
 use super::node::{EditScope, Node};
 use super::placement::is_identity;
 use super::shape_store::Shape;
-use crate::brep::{placed, BrepEnvelope};
+use crate::brep::{prevalidated_placed, BrepEnvelope};
 use crate::math::Point3;
 use crate::query::{classify_point, PointClassification};
 use crate::tessellation::display::{
@@ -39,7 +39,7 @@ impl WorldGraph {
         if is_identity(world) {
             return Ok(Arc::clone(&shape.brep));
         }
-        let mut brep = placed(&shape.brep, world.frame, world.scale)?;
+        let mut brep = prevalidated_placed(&shape.brep, world.frame, world.scale)?;
         brep.revision = shape.revision;
         Ok(Arc::new(brep))
     }

@@ -71,6 +71,10 @@ impl CurveGeometry {
 
     pub(crate) fn elementary_point(&self, t: f64) -> Result<Point3, GeometryError> {
         self.validate()?;
+        self.prevalidated_elementary_point(t)
+    }
+
+    pub(super) fn prevalidated_elementary_point(&self, t: f64) -> Result<Point3, GeometryError> {
         finite(t)?;
         checked(match self {
             Self::Line { origin, direction } => add(*origin, scale(*direction, t)),
