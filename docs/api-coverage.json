@@ -10,6 +10,11 @@
     "page": "opengeometry/api/og-mark"
   },
   {
+    "export": "KERNEL_BUILD_ID",
+    "kind": "value",
+    "page": "opengeometry/api/opengeometry"
+  },
+  {
     "export": "HostGroup",
     "kind": "type",
     "page": "opengeometry/api/display"

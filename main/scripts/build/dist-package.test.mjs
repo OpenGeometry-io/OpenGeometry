@@ -44,6 +44,7 @@ test('the dist manifest carries the package details and the entry points', () =>
     types: './index.d.ts',
     exports: {
       '.': { types: './index.d.ts', import: './index.js' },
+      './build-id': { types: './build-id.d.ts', import: './build-id.js' },
       './tessellation-worker.js': './tessellation-worker.js',
       './opengeometry_bg.wasm': './opengeometry_bg.wasm',
       './package.json': './package.json',

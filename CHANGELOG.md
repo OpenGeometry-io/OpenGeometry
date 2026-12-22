@@ -4,6 +4,17 @@ All notable changes to the `opengeometry` package are in this file. The format f
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `KERNEL_BUILD_ID` is the SHA-256 of the `opengeometry_bg.wasm` the package ships, as 64
+  lowercase hex digits. The build writes it in, so it is read without `OpenGeometry.create` and
+  without a fetch, in Node and in a browser bundle. Two builds of the same source give the same
+  ID, and a WebAssembly file that differs in one byte gives another, even when the package
+  version is the same. Key results derived from the kernel on it. Import it from `opengeometry`,
+  or from `opengeometry/build-id`, which loads no other module.
+
 ## [3.1.0] - 2026-12-09
 
 3.1.0 adds face lineage for booleans, face receipts for extrusions and a model unit for STEP and

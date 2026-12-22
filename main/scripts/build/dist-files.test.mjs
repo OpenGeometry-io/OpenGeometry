@@ -9,7 +9,7 @@ const LICENCE = path.join(REPOSITORY_ROOT, '..', 'LICENSE.md');
 const FENCE = /^```[^\n]*\n[\s\S]*?^```$/gm;
 const TARGET = /\]\(([^()\s]+)|^\s{0,3}\[[^\]]+\]:\s*(\S+)|\b(?:href|src)="([^"]*)"/gm;
 const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i;
-const ENTRIES = ['index.js', 'testing.js', 'tessellation-worker.js'];
+const ENTRIES = ['index.js', 'testing.js', 'build-id.js', 'tessellation-worker.js'];
 const LOCAL_IMPORT = /(?:\bfrom\s*|\bimport\(\s*)'\.\/([^'/]+\.js)'/g;
 
 function importedChunks(file) {
