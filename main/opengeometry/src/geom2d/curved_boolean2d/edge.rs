@@ -323,6 +323,17 @@ pub(crate) fn reversed_ring(ring: &[CurveEdge2]) -> Vec<CurveEdge2> {
 
 pub(crate) fn intersections(a: &CurveEdge2, b: &CurveEdge2, eps: f64) -> Vec<Pt2> {
     let mut candidates = Vec::new();
+    intersections_into(a, b, eps, &mut candidates);
+    candidates
+}
+
+pub(super) fn intersections_into(
+    a: &CurveEdge2,
+    b: &CurveEdge2,
+    eps: f64,
+    candidates: &mut Vec<Pt2>,
+) {
+    candidates.clear();
     let mut offer = |hit: Pt2| {
         if a.parameter(hit, eps).is_some()
             && b.parameter(hit, eps).is_some()
@@ -349,7 +360,7 @@ pub(crate) fn intersections(a: &CurveEdge2, b: &CurveEdge2, eps: f64) -> Vec<Pt2
             let f = sub(p(*from), p(*center));
             let aa = dot(d, d);
             if aa <= eps * eps {
-                return candidates;
+                return;
             }
             let bb = 2.0 * dot(f, d);
             let cc = dot(f, f) - radius * radius;
@@ -394,5 +405,4 @@ pub(crate) fn intersections(a: &CurveEdge2, b: &CurveEdge2, eps: f64) -> Vec<Pt2
     for endpoint in [a.point(0.0), a.point(1.0), b.point(0.0), b.point(1.0)] {
         offer(endpoint);
     }
-    candidates
 }
