@@ -1,6 +1,7 @@
 import { dropMember } from '../rendering/lod/host-groups';
 import { bodyKey, reindexShape, releaseShapeIfEmpty, runtime } from '../runtime/runtime-state';
 import type { Body } from './body';
+import { forgetWorldBrep } from './world-brep-cache';
 
 export function register(body: Body): void {
   const state = runtime();
@@ -14,6 +15,7 @@ export function unregister(body: Body): void {
   state.displayed.delete(body);
   dropMember(state, body);
   state.displayBounds.delete(body);
+  forgetWorldBrep(state, body.ogId);
   state.lod.stale = true;
   state.limbo.delete(body);
   state.bodies.delete(bodyKey(body.handle, body.generation));

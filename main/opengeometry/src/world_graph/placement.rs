@@ -49,7 +49,7 @@ fn same_bits(a: Similarity3, b: Similarity3) -> bool {
         .all(|(a, b)| a.to_bits() == b.to_bits())
 }
 
-fn entries(transform: Similarity3) -> [f64; 13] {
+pub(super) fn entries(transform: Similarity3) -> [f64; 13] {
     [
         transform.frame.origin[0],
         transform.frame.origin[1],
