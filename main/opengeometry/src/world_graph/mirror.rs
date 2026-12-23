@@ -68,7 +68,11 @@ fn mirrored_polyhedron(polyhedron: &PolyhedronShape, brep: &BrepEnvelope) -> Pol
         .iter()
         .map(|vertex| vertex.position)
         .collect();
-    for ring in &mut mirrored.faces {
+    for ring in mirrored
+        .faces
+        .iter_mut()
+        .chain(mirrored.holes.iter_mut().flatten())
+    {
         ring.reverse();
     }
     mirrored

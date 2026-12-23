@@ -28,6 +28,7 @@ fn block(top: f64) -> PolyhedronShape {
             vec![2, 3, 7, 6],
             vec![3, 0, 4, 7],
         ],
+        holes: vec![Vec::new(); 6],
         face_ids: [10, 11, 12, 13, 14, 15].map(FaceId).to_vec(),
         corner_ids: [20, 21, 22, 23, 24, 25, 26, 27].map(CornerId).to_vec(),
     }
@@ -141,6 +142,45 @@ fn a_mirrored_polyhedron_rebuilds_from_its_stored_shape_with_each_id_on_its_face
     assert_eq!(named_planes(&world).len(), planes.len());
     let size = volume::estimate(&world.brep("block").unwrap(), 0.001);
     assert!((size.value - 48.0).abs() <= size.error_bound);
+}
+
+#[test]
+fn a_mirrored_polyhedron_with_a_hole_rebuilds_from_its_stored_shape() {
+    let mut shape = block(3.0);
+    for height in [0.0, 3.0] {
+        shape
+            .points
+            .extend([[1.0, 1.0], [3.0, 1.0], [3.0, 3.0], [1.0, 3.0]].map(|[x, y]| [x, y, height]));
+    }
+    shape.faces.extend([
+        vec![9, 8, 12, 13],
+        vec![10, 9, 13, 14],
+        vec![11, 10, 14, 15],
+        vec![8, 11, 15, 12],
+    ]);
+    let mut shape = PolyhedronShape::new(shape.points, shape.faces);
+    shape.holes[0].push(vec![8, 9, 10, 11]);
+    shape.holes[1].push(vec![15, 14, 13, 12]);
+    let mut world = graph();
+    world
+        .create_primitive(Primitive::Polyhedron(shape), named("block"))
+        .unwrap();
+    let plane = MirrorPlane {
+        origin: [1.0, 2.0, 0.5],
+        normal: [1.0, 2.0, 3.0],
+    };
+    world.mirror("block", plane, EditScope::Node).unwrap();
+    let mirrored = stored(&world, "block").unwrap().clone();
+    let planes = named_planes(&world);
+    world
+        .rebuild_primitive("block", Primitive::Polyhedron(mirrored), EditScope::Node)
+        .unwrap();
+    for (rebuilt, before) in named_planes(&world).iter().zip(&planes) {
+        assert_eq!(rebuilt.0, before.0);
+        near_within(&rebuilt.1, &before.1, 1e-12);
+    }
+    let size = volume::estimate(&world.brep("block").unwrap(), 0.001);
+    assert!((size.value - 36.0).abs() <= size.error_bound);
 }
 
 #[test]

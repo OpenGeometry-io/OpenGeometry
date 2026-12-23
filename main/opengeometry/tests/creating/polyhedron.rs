@@ -278,6 +278,7 @@ fn tetrahedron(order: [usize; 4], face_ids: &[u64], corner_ids: &[u64]) -> Primi
     Primitive::Polyhedron(PolyhedronShape {
         points: TETRAHEDRON_POINTS.to_vec(),
         faces: rings(&order.map(|position| TETRAHEDRON_FACES[position])),
+        holes: vec![Vec::new(); 4],
         face_ids: face_ids.iter().copied().map(FaceId).collect(),
         corner_ids: corner_ids.iter().copied().map(CornerId).collect(),
     })

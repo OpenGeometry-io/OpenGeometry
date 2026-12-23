@@ -1,7 +1,7 @@
 use crate::brep::GeometryError;
 use crate::geom2d::{point_in_ring2, segments_cross2, self_intersects2, Pt2};
 
-fn signed_area(points: &[[f64; 2]]) -> f64 {
+pub(crate) fn signed_area(points: &[[f64; 2]]) -> f64 {
     points
         .iter()
         .zip(points.iter().cycle().skip(1))
