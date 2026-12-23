@@ -237,6 +237,7 @@ impl WorldGraph {
                         || a.users != b.users
                         || a.edge_keys != b.edge_keys
                         || a.report != b.report
+                        || a.polyhedron != b.polyhedron
                 }
                 (None, None) => false,
                 _ => true,

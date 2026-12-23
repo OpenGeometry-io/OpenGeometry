@@ -30,7 +30,7 @@ pub(crate) use internal::{
     arc_edged_extrusion_with_faces, cylinder_with_circular_hole_with_caps,
     linear_extrusion_with_faces, ExtrusionBuild, ExtrusionCaps, ExtrusionRingFaces,
 };
-pub use polyhedron::polyhedron;
+pub use polyhedron::{polyhedron, CornerId, FaceId, PolyhedronShape};
 pub use polyline::{polyline, polyline_with_keys};
 pub use profile::ProfileEdge;
 pub(super) use profile::{

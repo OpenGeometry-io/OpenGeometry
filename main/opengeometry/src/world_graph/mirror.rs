@@ -5,6 +5,7 @@ use super::node::EditScope;
 use super::shape_store::ShapeId;
 use crate::brep::{mirrored, BrepEnvelope};
 use crate::math::Point3;
+use crate::primitives::PolyhedronShape;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -30,6 +31,10 @@ impl WorldGraph {
                 GraphError::code(ErrorCode::InvalidTopology, "target shape is missing")
             })?;
             shape.revision = brep.revision;
+            shape.polyhedron = shape
+                .polyhedron
+                .as_deref()
+                .map(|polyhedron| Arc::new(mirrored_polyhedron(polyhedron, &brep)));
             shape.brep = Arc::new(brep);
             shape.report = None;
             Ok(())
@@ -53,6 +58,20 @@ impl WorldGraph {
         brep.revision = revision;
         Ok((shape_id, brep))
     }
+}
+
+fn mirrored_polyhedron(polyhedron: &PolyhedronShape, brep: &BrepEnvelope) -> PolyhedronShape {
+    let mut mirrored = polyhedron.clone();
+    mirrored.points = brep
+        .topology
+        .vertices
+        .iter()
+        .map(|vertex| vertex.position)
+        .collect();
+    for ring in &mut mirrored.faces {
+        ring.reverse();
+    }
+    mirrored
 }
 
 fn check_plane(plane: MirrorPlane) -> Result<(), GraphError> {

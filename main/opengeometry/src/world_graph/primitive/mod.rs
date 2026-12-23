@@ -10,6 +10,7 @@ use super::change_log::ChangeSet;
 use super::error::{ErrorCode, ErrorContext, GraphError};
 use super::graph::WorldGraph;
 use super::node::EditScope;
+use super::shape_store::Shape;
 use crate::brep::{Accuracy, BodyType, BrepEnvelope, Frame3, Similarity3, GROUND};
 use crate::math::Point3;
 use serde::{Deserialize, Serialize};
@@ -69,6 +70,7 @@ impl WorldGraph {
                     "reserved shape id changed",
                 ));
             }
+            let polyhedron = primitive.polyhedron();
             let (brep, edge_keys) = build_primitive(shape_id.clone(), primitive, accuracy)?;
             if brep.body_type()? != body_type {
                 return Err(GraphError::code(
@@ -76,7 +78,12 @@ impl WorldGraph {
                     "primitive produced the wrong body type",
                 ));
             }
-            draft.add_body(&id, shape_id, brep, edge_keys, &options.parent, local)?;
+            let shape = Shape {
+                edge_keys,
+                polyhedron,
+                ..Shape::new(brep)
+            };
+            draft.add_body(&id, shape_id, shape, &options.parent, local)?;
             created = Some(id);
             Ok(())
         })?;
@@ -117,6 +124,7 @@ impl WorldGraph {
         let accuracy = self.accuracy;
         let actual_type = primitive.body_type();
         self.mutate(|candidate| {
+            let polyhedron = primitive.polyhedron();
             let (mut brep, edge_keys) = build_primitive(shape_id.clone(), primitive, accuracy)?;
             if actual_type != expected_type {
                 return Err(GraphError::code(
@@ -138,6 +146,7 @@ impl WorldGraph {
             shape.brep = Arc::new(brep);
             shape.revision = next_revision;
             shape.edge_keys = edge_keys;
+            shape.polyhedron = polyhedron;
             shape.report = None;
             Ok(())
         })

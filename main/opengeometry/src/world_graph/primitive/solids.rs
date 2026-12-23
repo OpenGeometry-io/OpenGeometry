@@ -3,8 +3,10 @@ use super::sizes::{
     check_arc, check_corner_radius, check_slot, parameter, required_size, wrong_body_type,
 };
 use crate::brep::{Accuracy, BrepEnvelope, Frame3, GeometryError, GROUND};
-use crate::math::{scale, Point3};
-use crate::primitives::{self, PolysolidError, PolysolidJustify, PolysolidPath, ProfileEdge};
+use crate::math::scale;
+use crate::primitives::{
+    self, PolyhedronShape, PolysolidError, PolysolidJustify, PolysolidPath, ProfileEdge,
+};
 use crate::world_graph::error::{ErrorCode, GraphError};
 
 pub(super) fn build_solid(
@@ -32,9 +34,7 @@ pub(super) fn build_solid(
             [start_angle, sweep_angle],
             accuracy,
         )?,
-        Primitive::Polyhedron { points, faces } => {
-            polyhedron_body(shape_id, &points, &faces, accuracy)?
-        }
+        Primitive::Polyhedron(shape) => polyhedron_body(shape_id, &shape, accuracy)?,
         Primitive::Sphere { radius } => sphere_body(shape_id, radius, accuracy)?,
         Primitive::Cone {
             radius_bottom,
@@ -112,12 +112,12 @@ fn cylinder_body(
 
 fn polyhedron_body(
     shape_id: String,
-    points: &[Point3],
-    faces: &[Vec<u32>],
+    shape: &PolyhedronShape,
     accuracy: Accuracy,
 ) -> Result<(BrepEnvelope, Vec<String>), GraphError> {
-    let brep =
-        primitives::polyhedron(shape_id, points, faces, accuracy).map_err(|error| match error {
+    let brep = shape
+        .solid(shape_id, accuracy)
+        .map_err(|error| match error {
             GeometryError::InvalidGeometry(message)
             | GeometryError::UnresolvedIntersection(message) => {
                 GraphError::code(ErrorCode::InvalidParameter, message)

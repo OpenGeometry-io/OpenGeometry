@@ -1,5 +1,6 @@
 use opengeometry::brep::SurfaceGeometry;
 use opengeometry::math::Point3;
+use opengeometry::primitives::{self, CornerId, FaceId, PolyhedronShape};
 use opengeometry::world_graph::{
     EditScope, ErrorCode, ModifyingOperation, Primitive, StepOptions, Transform, WorldGraph,
 };
@@ -23,10 +24,11 @@ const EAVES: [Point3; 4] = [
 ];
 
 pub(super) fn polyhedron(points: &[Point3], faces: &[&[u32]]) -> Primitive {
-    Primitive::Polyhedron {
-        points: points.to_vec(),
-        faces: faces.iter().map(|ring| ring.to_vec()).collect(),
-    }
+    Primitive::Polyhedron(PolyhedronShape::new(points.to_vec(), rings(faces)))
+}
+
+fn rings(faces: &[&[u32]]) -> Vec<Vec<u32>> {
+    faces.iter().map(|ring| ring.to_vec()).collect()
 }
 
 fn roof(ridge: [Point3; 2]) -> Primitive {
@@ -261,4 +263,144 @@ fn huge_finite_coordinates_are_invalid_parameter() {
         refused(polyhedron(&points, &HIP_FACES)),
         ErrorCode::InvalidParameter
     );
+}
+
+const TETRAHEDRON_POINTS: [Point3; 4] = [
+    [0.0, 0.0, 0.0],
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0],
+];
+
+const TETRAHEDRON_FACES: [&[u32]; 4] = [&[0, 2, 1], &[0, 1, 3], &[0, 3, 2], &[1, 2, 3]];
+
+fn tetrahedron(order: [usize; 4], face_ids: &[u64], corner_ids: &[u64]) -> Primitive {
+    Primitive::Polyhedron(PolyhedronShape {
+        points: TETRAHEDRON_POINTS.to_vec(),
+        faces: rings(&order.map(|position| TETRAHEDRON_FACES[position])),
+        face_ids: face_ids.iter().copied().map(FaceId).collect(),
+        corner_ids: corner_ids.iter().copied().map(CornerId).collect(),
+    })
+}
+
+fn named_normals(world: &WorldGraph, og_id: &str) -> Vec<(String, Point3)> {
+    let body = world.brep(og_id).unwrap();
+    body.topology
+        .faces
+        .iter()
+        .map(|face| {
+            let SurfaceGeometry::Plane { frame } = &body.geometry.surfaces[face.surface as usize]
+            else {
+                panic!("face {} is not planar", face.id);
+            };
+            let saved = serde_json::to_value(face).unwrap();
+            (saved["key"].as_str().unwrap().to_owned(), frame.z)
+        })
+        .collect()
+}
+
+#[test]
+fn saved_polyhedron_without_ids_reads_ids_in_ring_order() {
+    let json = serde_json::json!({
+        "kind": "Polyhedron",
+        "points": TETRAHEDRON_POINTS,
+        "faces": TETRAHEDRON_FACES,
+    });
+    let Primitive::Polyhedron(shape) = serde_json::from_value(json).unwrap() else {
+        panic!("not a polyhedron");
+    };
+    assert_eq!(shape.face_ids, [0, 1, 2, 3].map(FaceId));
+    assert_eq!(shape.corner_ids, [0, 1, 2, 3].map(CornerId));
+}
+
+#[test]
+fn saved_polyhedron_without_ids_builds_the_bytes_of_the_plain_builder() {
+    let points = EAVES
+        .iter()
+        .chain(&[[1.0, 1.0, 1.0], [3.0, 1.0, 1.0]])
+        .copied()
+        .collect::<Vec<_>>();
+    let json = serde_json::json!({ "kind": "Polyhedron", "points": points, "faces": HIP_FACES });
+    let mut world = graph();
+    world
+        .create_primitive(serde_json::from_value(json).unwrap(), named("roof"))
+        .unwrap();
+    let body = world.brep("roof").unwrap();
+    let plain = primitives::polyhedron(
+        body.id.clone(),
+        &points,
+        &rings(&HIP_FACES),
+        world.accuracy(),
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_string(&*body).unwrap(),
+        serde_json::to_string(&plain).unwrap()
+    );
+}
+
+#[test]
+fn polyhedron_ids_survive_a_json_round_trip() {
+    let saved = tetrahedron([0, 1, 2, 3], &[7, 3, 12, 5], &[9, 4, 2, 30]);
+    let json = serde_json::to_value(&saved).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "kind": "Polyhedron",
+            "points": TETRAHEDRON_POINTS,
+            "faces": TETRAHEDRON_FACES,
+            "faceIds": [7, 3, 12, 5],
+            "cornerIds": [9, 4, 2, 30],
+        })
+    );
+    let read = serde_json::from_value::<Primitive>(json.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&read).unwrap(), json);
+}
+
+#[test]
+fn polyhedron_face_names_come_from_the_face_ids() {
+    let mut world = graph();
+    let primitive = tetrahedron([0, 1, 2, 3], &[7, 3, 12, 5], &[0, 1, 2, 3]);
+    world.create_primitive(primitive, named("solid")).unwrap();
+    let names = named_normals(&world, "solid")
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["face-7", "face-3", "face-12", "face-5"]);
+}
+
+#[test]
+fn rebuild_that_reorders_rings_keeps_each_id_on_its_face() {
+    let corner_ids = [0, 1, 2, 3];
+    let mut world = graph();
+    let primitive = tetrahedron([0, 1, 2, 3], &[0, 1, 2, 3], &corner_ids);
+    world.create_primitive(primitive, named("solid")).unwrap();
+    let before = named_normals(&world, "solid");
+    let order = [3, 1, 0, 2];
+    let reordered = tetrahedron(order, &order.map(|id| id as u64), &corner_ids);
+    world
+        .rebuild_primitive("solid", reordered, EditScope::Node)
+        .unwrap();
+    assert_eq!(
+        named_normals(&world, "solid"),
+        order.map(|position| before[position].clone())
+    );
+}
+
+#[test]
+fn polyhedron_ids_that_do_not_name_each_element_once_are_refused() {
+    let each = [0, 1, 2, 3];
+    for (face_ids, corner_ids) in [
+        (&each[..3], &each[..]),
+        (&[], &each),
+        (&[0, 1, 1, 3], &each),
+        (&each, &each[..3]),
+        (&each, &[0, 1, 2, 2]),
+    ] {
+        assert_eq!(
+            refused(tetrahedron([0, 1, 2, 3], face_ids, corner_ids)),
+            ErrorCode::InvalidParameter,
+            "{face_ids:?} {corner_ids:?}"
+        );
+    }
 }

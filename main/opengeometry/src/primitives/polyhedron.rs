@@ -4,7 +4,83 @@ use crate::brep::{
     GeometryError, Orientation, SurfaceGeometry,
 };
 use crate::math::{add, cross, dot, norm, scale, sub, Interval, Point3};
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct FaceId(pub u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct CornerId(pub u64);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "SavedPolyhedron")]
+pub struct PolyhedronShape {
+    pub points: Vec<Point3>,
+    pub faces: Vec<Vec<u32>>,
+    pub face_ids: Vec<FaceId>,
+    pub corner_ids: Vec<CornerId>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SavedPolyhedron {
+    points: Vec<Point3>,
+    faces: Vec<Vec<u32>>,
+    face_ids: Option<Vec<FaceId>>,
+    corner_ids: Option<Vec<CornerId>>,
+}
+
+impl From<SavedPolyhedron> for PolyhedronShape {
+    fn from(saved: SavedPolyhedron) -> Self {
+        let ring_order = Self::new(saved.points, saved.faces);
+        Self {
+            face_ids: saved.face_ids.unwrap_or(ring_order.face_ids),
+            corner_ids: saved.corner_ids.unwrap_or(ring_order.corner_ids),
+            points: ring_order.points,
+            faces: ring_order.faces,
+        }
+    }
+}
+
+impl PolyhedronShape {
+    pub fn new(points: Vec<Point3>, faces: Vec<Vec<u32>>) -> Self {
+        Self {
+            face_ids: (0..).map(FaceId).take(faces.len()).collect(),
+            corner_ids: (0..).map(CornerId).take(points.len()).collect(),
+            points,
+            faces,
+        }
+    }
+
+    pub fn solid(&self, id: String, accuracy: Accuracy) -> Result<BrepEnvelope, GeometryError> {
+        accuracy.validate()?;
+        let g = accuracy.geometric;
+        let Self { points, faces, .. } = self;
+        check_points(points, faces)?;
+        check_ids("face", &self.face_ids, faces.len())?;
+        check_ids("corner", &self.corner_ids, points.len())?;
+        check_coincident(points, g)?;
+        let planes = faces
+            .iter()
+            .enumerate()
+            .map(|(index, ring)| face_plane(points, ring, index, g))
+            .collect::<Result<Vec<_>, _>>()?;
+        let edges = edge_map(faces)?;
+        check_vertex_fans(points.len(), faces)?;
+        check_one_shell(faces, &edges)?;
+        check_outward(points, &planes, g)?;
+        let mut builder = Builder::new(id, accuracy)?;
+        for point in points {
+            builder.vertex(*point);
+        }
+        let uses = add_edges(&mut builder, points, faces)?;
+        add_faces(&mut builder, self, &planes, &uses, g)?;
+        builder.finish_solid()
+    }
+}
 
 struct FacePlane {
     frame: Frame3,
@@ -26,26 +102,7 @@ pub fn polyhedron(
     faces: &[Vec<u32>],
     accuracy: Accuracy,
 ) -> Result<BrepEnvelope, GeometryError> {
-    accuracy.validate()?;
-    let g = accuracy.geometric;
-    check_points(points, faces)?;
-    check_coincident(points, g)?;
-    let planes = faces
-        .iter()
-        .enumerate()
-        .map(|(index, ring)| face_plane(points, ring, index, g))
-        .collect::<Result<Vec<_>, _>>()?;
-    let edges = edge_map(faces)?;
-    check_vertex_fans(points.len(), faces)?;
-    check_one_shell(faces, &edges)?;
-    check_outward(points, &planes, g)?;
-    let mut builder = Builder::new(id, accuracy)?;
-    for point in points {
-        builder.vertex(*point);
-    }
-    let uses = add_edges(&mut builder, points, faces)?;
-    add_faces(&mut builder, faces, &planes, &uses, g)?;
-    builder.finish_solid()
+    PolyhedronShape::new(points.to_vec(), faces.to_vec()).solid(id, accuracy)
 }
 
 fn check_points(points: &[Point3], faces: &[Vec<u32>]) -> Result<(), GeometryError> {
@@ -76,6 +133,20 @@ fn check_points(points: &[Point3], faces: &[Vec<u32>]) -> Result<(), GeometryErr
     }
     if let Some(unused) = used.iter().position(|used| !used) {
         return Err(invalid(format!("point {unused} is not used by any face")));
+    }
+    Ok(())
+}
+
+fn check_ids<Id: Copy + Ord>(kind: &str, ids: &[Id], count: usize) -> Result<(), GeometryError> {
+    if ids.len() != count {
+        return Err(invalid(format!(
+            "polyhedron has {count} {kind}s but {} {kind} ids",
+            ids.len()
+        )));
+    }
+    let mut seen = BTreeSet::new();
+    if let Some(repeated) = ids.iter().position(|id| !seen.insert(*id)) {
+        return Err(invalid(format!("{kind} {repeated} repeats a {kind} id")));
     }
     Ok(())
 }
@@ -299,12 +370,13 @@ fn add_edges(
 
 fn add_faces(
     builder: &mut Builder,
-    faces: &[Vec<u32>],
+    shape: &PolyhedronShape,
     planes: &[FacePlane],
     uses: &[Vec<(u32, Orientation)>],
     g: f64,
 ) -> Result<(), GeometryError> {
-    for (index, ((ring, plane), ring_uses)) in faces.iter().zip(planes).zip(uses).enumerate() {
+    let faces = shape.faces.iter().zip(&shape.face_ids);
+    for (((ring, id), plane), ring_uses) in faces.zip(planes).zip(uses) {
         let boundary = ring
             .iter()
             .zip(ring_uses)
@@ -315,7 +387,7 @@ fn add_faces(
             })
             .collect::<Result<Vec<_>, _>>()?;
         builder.face(
-            &format!("face-{index}"),
+            &format!("face-{}", id.0),
             SurfaceGeometry::Plane { frame: plane.frame },
             padded_uv_bounds(&plane.uv, g),
             boundary,

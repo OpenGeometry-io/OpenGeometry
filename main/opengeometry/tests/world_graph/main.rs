@@ -8,6 +8,7 @@ mod measure;
 mod measure_bounds;
 mod mutation;
 mod placement;
+mod polyhedron_shape;
 mod shelling;
 mod support;
 mod turned_bounds;

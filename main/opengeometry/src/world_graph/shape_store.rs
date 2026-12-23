@@ -1,4 +1,5 @@
 use crate::brep::BrepEnvelope;
+use crate::primitives::PolyhedronShape;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -11,6 +12,20 @@ pub struct Shape {
     pub users: u32,
     pub edge_keys: Vec<String>,
     pub report: Option<serde_json::Value>,
+    pub polyhedron: Option<Arc<PolyhedronShape>>,
+}
+
+impl Shape {
+    pub(super) fn new(brep: BrepEnvelope) -> Self {
+        Self {
+            brep: Arc::new(brep),
+            revision: 0,
+            users: 1,
+            edge_keys: Vec::new(),
+            report: None,
+            polyhedron: None,
+        }
+    }
 }
 
 #[derive(Default)]

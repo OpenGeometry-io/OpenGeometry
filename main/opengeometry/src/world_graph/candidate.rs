@@ -179,22 +179,12 @@ impl Candidate<'_> {
         &mut self,
         id: &str,
         shape_id: ShapeId,
-        brep: BrepEnvelope,
-        edge_keys: Vec<String>,
+        shape: Shape,
         parent: &Option<String>,
         local: Similarity3,
     ) -> Result<(), GraphError> {
         let handle = self.new_handle()?;
-        self.shapes.insert(
-            shape_id.clone(),
-            Shape {
-                brep: Arc::new(brep),
-                revision: 0,
-                users: 1,
-                edge_keys,
-                report: None,
-            },
-        );
+        self.shapes.insert(shape_id.clone(), shape);
         self.add_node(id, handle, parent, local, Some(shape_id), NodeKind::Body);
         Ok(())
     }

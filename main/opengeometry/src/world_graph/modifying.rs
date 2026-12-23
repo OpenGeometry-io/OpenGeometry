@@ -100,6 +100,7 @@ impl WorldGraph {
             shape.brep = Arc::new(result.brep);
             shape.revision = revision;
             shape.edge_keys.clear();
+            shape.polyhedron = None;
             shape.report = Some(report);
             draft.note_validated(shape_id);
             Ok(())
