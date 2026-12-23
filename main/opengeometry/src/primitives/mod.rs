@@ -4,6 +4,7 @@ mod cuboid;
 mod cylinder;
 mod internal;
 mod polyhedron;
+mod polyhedron_crossing;
 mod polyline;
 mod profile;
 mod profile_wire;

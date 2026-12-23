@@ -81,6 +81,11 @@ fn dto_carries_the_code_and_details_of_every_geometry_error_variant() {
             "LimitExceeded",
             json!({}),
         ),
+        (
+            GeometryError::SelfIntersection { faces: [4, 7] },
+            "SelfIntersection",
+            json!({"faces": [4, 7]}),
+        ),
     ];
     for (error, code, details) in cases {
         let value = serde_json::to_value(dto(GraphError::Geometry(error.clone()))).unwrap();

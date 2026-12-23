@@ -6,6 +6,7 @@ mod polyhedron;
 mod polyhedron_boolean_checks;
 mod polyhedron_boolean_contacts;
 mod polyhedron_booleans;
+mod polyhedron_crossing;
 mod polyhedron_holes;
 mod polysolid;
 mod polysolid_arcs;

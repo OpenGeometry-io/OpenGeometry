@@ -1,3 +1,4 @@
+use super::polyhedron_crossing::crossing_faces;
 use super::profile::{loops_touch, profile_point_inside, signed_area, validate_profile_loop};
 use crate::brep::{
     padded_uv_bounds, plane_boundary, unit, Accuracy, BrepEnvelope, Builder, CurveGeometry, Frame3,
@@ -73,6 +74,7 @@ impl PolyhedronShape {
         check_vertex_fans(self)?;
         check_one_shell(self.faces.len(), &edges)?;
         check_outward(&self.points, &planes, g)?;
+        check_crossing(self, &planes, g)?;
         let mut builder = Builder::new(id, accuracy)?;
         for point in &self.points {
             builder.vertex(*point);
@@ -384,6 +386,22 @@ fn check_outward(points: &[Point3], planes: &[FacePlane], g: f64) -> Result<(), 
         ));
     }
     Ok(())
+}
+
+fn check_crossing(
+    shape: &PolyhedronShape,
+    planes: &[FacePlane],
+    g: f64,
+) -> Result<(), GeometryError> {
+    let frames = planes.iter().map(|plane| plane.frame);
+    match crossing_faces(&shape.points, &shape.faces, &shape.holes, frames, g) {
+        Some(faces) => {
+            let mut faces = faces.map(|face| shape.face_ids[face].0);
+            faces.sort_unstable();
+            Err(GeometryError::SelfIntersection { faces })
+        }
+        None => Ok(()),
+    }
 }
 
 fn add_edges(

@@ -18,6 +18,7 @@ pub enum ErrorCode {
     ToolSharesTargetShape,
     EmptyResult,
     SweepSelfIntersection,
+    SelfIntersection,
     CoverageGap,
     UnresolvedIntersection,
     UnresolvedTessellation,
@@ -64,6 +65,9 @@ pub enum ErrorDetails {
     },
     CoverageGap {
         families: [String; 2],
+    },
+    SelfIntersection {
+        faces: [u64; 2],
     },
     Math {
         math: String,
@@ -122,6 +126,7 @@ impl GraphError {
                 GeometryError::UnresolvedIntersection(_) => ErrorCode::UnresolvedIntersection,
                 GeometryError::UnresolvedTessellation(_) => ErrorCode::UnresolvedTessellation,
                 GeometryError::LimitExceeded(_) => ErrorCode::LimitExceeded,
+                GeometryError::SelfIntersection { .. } => ErrorCode::SelfIntersection,
             },
         }
     }
@@ -138,6 +143,9 @@ impl GraphError {
             Self::Geometry(GeometryError::CoverageGap { families }) => ErrorDetails::CoverageGap {
                 families: families.clone(),
             },
+            Self::Geometry(GeometryError::SelfIntersection { faces }) => {
+                ErrorDetails::SelfIntersection { faces: *faces }
+            }
             Self::Geometry(GeometryError::Math(math)) => ErrorDetails::Math {
                 math: format!("{math:?}"),
             },
