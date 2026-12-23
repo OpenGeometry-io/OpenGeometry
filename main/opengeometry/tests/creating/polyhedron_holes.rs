@@ -5,7 +5,7 @@ use opengeometry::world_graph::{EditScope, ErrorCode, ModifyingOperation, Primit
 use opengeometry_test_support::volume;
 use opengeometry_test_support::world_graph::{graph, named};
 
-const HEIGHT: f64 = 3.0;
+pub(super) const HEIGHT: f64 = 3.0;
 
 fn square(low: f64, high: f64, y: f64) -> [Point3; 4] {
     [[low, high], [high, high], [high, low], [low, low]].map(|[x, z]| [x, y, z])
@@ -24,13 +24,13 @@ fn walls(first: u32, inward: bool) -> Vec<Vec<u32>> {
         .collect()
 }
 
-fn block(low: f64, high: f64, bottom: f64, top: f64) -> PolyhedronShape {
+pub(super) fn block(low: f64, high: f64, bottom: f64, top: f64) -> PolyhedronShape {
     let points = [square(low, high, bottom), square(low, high, top)].concat();
     let caps = vec![vec![3, 2, 1, 0], vec![4, 5, 6, 7]];
     PolyhedronShape::new(points, [caps, walls(0, false)].concat())
 }
 
-fn courtyard() -> PolyhedronShape {
+pub(super) fn courtyard() -> PolyhedronShape {
     let mut shape = block(0.0, 4.0, 0.0, HEIGHT);
     shape.points.extend(square(1.0, 3.0, 0.0));
     shape.points.extend(square(1.0, 3.0, HEIGHT));
@@ -41,7 +41,7 @@ fn courtyard() -> PolyhedronShape {
     shape
 }
 
-fn pocketed() -> PolyhedronShape {
+pub(super) fn pocketed() -> PolyhedronShape {
     let mut shape = courtyard();
     for point in &mut shape.points[8..12] {
         point[1] = 2.0;

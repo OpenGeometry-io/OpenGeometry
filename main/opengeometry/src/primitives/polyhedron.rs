@@ -8,6 +8,8 @@ use crate::math::{add, cross, dot, norm, scale, sub, Interval, Point3};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) const MAX_ID: u64 = (1 << 53) - 1;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct FaceId(pub u64);
@@ -62,6 +64,17 @@ impl PolyhedronShape {
     }
 
     pub fn solid(&self, id: String, accuracy: Accuracy) -> Result<BrepEnvelope, GeometryError> {
+        let planes = self.checked(accuracy)?;
+        let mut builder = Builder::new(id, accuracy)?;
+        for point in &self.points {
+            builder.vertex(*point);
+        }
+        let uses = add_edges(&mut builder, self)?;
+        add_faces(&mut builder, self, &planes, &uses, accuracy.geometric)?;
+        builder.finish_solid()
+    }
+
+    pub(super) fn checked(&self, accuracy: Accuracy) -> Result<Vec<FacePlane>, GeometryError> {
         accuracy.validate()?;
         let g = accuracy.geometric;
         check_counts(self)?;
@@ -75,16 +88,10 @@ impl PolyhedronShape {
         check_one_shell(self.faces.len(), &edges)?;
         check_outward(&self.points, &planes, g)?;
         check_crossing(self, &planes, g)?;
-        let mut builder = Builder::new(id, accuracy)?;
-        for point in &self.points {
-            builder.vertex(*point);
-        }
-        let uses = add_edges(&mut builder, self)?;
-        add_faces(&mut builder, self, &planes, &uses, g)?;
-        builder.finish_solid()
+        Ok(planes)
     }
 
-    fn rings(&self, face: usize) -> impl Iterator<Item = &Vec<u32>> {
+    pub(super) fn rings(&self, face: usize) -> impl Iterator<Item = &Vec<u32>> {
         std::iter::once(&self.faces[face]).chain(&self.holes[face])
     }
 
@@ -97,10 +104,9 @@ fn no_holes(holes: &[Vec<Vec<u32>>]) -> bool {
     holes.iter().all(Vec::is_empty)
 }
 
-struct FacePlane {
-    frame: Frame3,
+pub(super) struct FacePlane {
+    pub(super) frame: Frame3,
     area: Point3,
-    centroid: Point3,
     uv: Vec<[f64; 2]>,
 }
 
@@ -130,8 +136,10 @@ fn check_counts(shape: &PolyhedronShape) -> Result<(), GeometryError> {
             shape.holes.len()
         )));
     }
-    check_ids("face", &shape.face_ids, faces)?;
-    check_ids("corner", &shape.corner_ids, shape.points.len())
+    let face_ids = shape.face_ids.iter().map(|id| id.0);
+    let corner_ids = shape.corner_ids.iter().map(|id| id.0);
+    check_ids("face", face_ids, faces)?;
+    check_ids("corner", corner_ids, shape.points.len())
 }
 
 fn check_points(shape: &PolyhedronShape) -> Result<(), GeometryError> {
@@ -173,15 +181,22 @@ fn check_points(shape: &PolyhedronShape) -> Result<(), GeometryError> {
     Ok(())
 }
 
-fn check_ids<Id: Copy + Ord>(kind: &str, ids: &[Id], count: usize) -> Result<(), GeometryError> {
+fn check_ids(
+    kind: &str,
+    mut ids: impl ExactSizeIterator<Item = u64> + Clone,
+    count: usize,
+) -> Result<(), GeometryError> {
     if ids.len() != count {
         return Err(invalid(format!(
             "polyhedron has {count} {kind}s but {} {kind} ids",
             ids.len()
         )));
     }
+    if let Some(high) = ids.clone().position(|id| id > MAX_ID) {
+        return Err(invalid(format!("{kind} {high} id is above {MAX_ID}")));
+    }
     let mut seen = BTreeSet::new();
-    if let Some(repeated) = ids.iter().position(|id| !seen.insert(*id)) {
+    if let Some(repeated) = ids.position(|id| !seen.insert(id)) {
         return Err(invalid(format!("{kind} {repeated} repeats a {kind} id")));
     }
     Ok(())
@@ -216,24 +231,48 @@ fn mean(points: &[Point3]) -> Point3 {
     add(first, scale(offsets, 1.0 / points.len() as f64))
 }
 
-fn face_plane(shape: &PolyhedronShape, index: usize, g: f64) -> Result<FacePlane, GeometryError> {
-    let at = |point: &u32| shape.points[*point as usize];
-    let corners = shape.faces[index].iter().map(at).collect::<Vec<_>>();
+pub(super) fn ring_area(points: &[Point3], ring: &[u32], origin: Point3) -> Point3 {
+    let offset = |corner: &u32| sub(points[*corner as usize], origin);
+    ring.iter()
+        .zip(ring.iter().cycle().skip(1))
+        .fold([0.0; 3], |sum, (a, b)| {
+            add(sum, cross(offset(a), offset(b)))
+        })
+}
+
+fn outline_plane(
+    points: &[Point3],
+    outline: &[u32],
+    index: usize,
+    g: f64,
+) -> Result<(Frame3, Point3), GeometryError> {
+    let corners = outline
+        .iter()
+        .map(|&corner| points[corner as usize])
+        .collect::<Vec<_>>();
     let centroid = mean(&corners);
-    let area = |ring: &Vec<u32>| {
-        ring.iter()
-            .zip(ring.iter().cycle().skip(1))
-            .fold([0.0; 3], |sum, (a, b)| {
-                add(sum, cross(sub(at(a), centroid), sub(at(b), centroid)))
-            })
-    };
-    let outline_area = area(&shape.faces[index]);
-    if norm(outline_area) <= 32.0 * g * g {
+    let area = ring_area(points, outline, centroid);
+    if norm(area) <= 32.0 * g * g {
         return Err(GeometryError::UnresolvedIntersection(format!(
             "face {index} area is below geometric resolution"
         )));
     }
-    let frame = Frame3::from_axis(centroid, outline_area, sub(corners[1], corners[0]))?;
+    let frame = Frame3::from_axis(centroid, area, sub(corners[1], corners[0]))?;
+    Ok((frame, area))
+}
+
+pub(super) fn lies_flat(points: &[Point3], rings: &[Vec<u32>], g: f64) -> bool {
+    outline_plane(points, &rings[0], 0, g).is_ok_and(|(frame, _)| {
+        rings
+            .iter()
+            .flatten()
+            .all(|&corner| frame.local(points[corner as usize])[2].abs() <= g)
+    })
+}
+
+fn face_plane(shape: &PolyhedronShape, index: usize, g: f64) -> Result<FacePlane, GeometryError> {
+    let at = |point: &u32| shape.points[*point as usize];
+    let (frame, area) = outline_plane(&shape.points, &shape.faces[index], index, g)?;
     let mut corners = shape.rings(index).flatten();
     if let Some(point) = corners.find(|point| frame.local(at(point))[2].abs() > g) {
         return Err(invalid(format!(
@@ -252,8 +291,10 @@ fn face_plane(shape: &PolyhedronShape, index: usize, g: f64) -> Result<FacePlane
     check_holes(&uv, &holes, index, g)?;
     Ok(FacePlane {
         frame,
-        area: shape.holes[index].iter().map(area).fold(outline_area, add),
-        centroid,
+        area: shape.holes[index]
+            .iter()
+            .map(|hole| ring_area(&shape.points, hole, frame.origin))
+            .fold(area, add),
         uv,
     })
 }
@@ -377,7 +418,7 @@ fn check_outward(points: &[Point3], planes: &[FacePlane], g: f64) -> Result<(), 
     let origin = mean(points);
     let volume = planes
         .iter()
-        .map(|plane| dot(plane.area, sub(plane.centroid, origin)))
+        .map(|plane| dot(plane.area, sub(plane.frame.origin, origin)))
         .sum::<f64>();
     let area = planes.iter().map(|plane| norm(plane.area)).sum::<f64>();
     if volume <= 3.0 * g * area {
@@ -477,7 +518,7 @@ fn add_faces(
     Ok(())
 }
 
-fn invalid(message: String) -> GeometryError {
+pub(super) fn invalid(message: String) -> GeometryError {
     GeometryError::InvalidGeometry(message)
 }
 
