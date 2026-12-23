@@ -1,0 +1,56 @@
+[
+  {
+    "name": "face moved out",
+    "start": "box",
+    "steps": [{"edit": {"moveFace": {"face": 107, "distance": 1.0}}, "report": {"created": [], "removed": [], "merged": [], "folded": []}}],
+    "result": "raised box"
+  },
+  {
+    "name": "top edges drawn in",
+    "start": "box",
+    "steps": [{"edit": {"moveEdge": {"edge": [888, 885], "offset": [0.0, 0.0, 1.0]}}, "report": {"created": [], "removed": [], "merged": [], "folded": []}}, {"edit": {"moveEdge": {"edge": [885, 882], "offset": [-1.0, 0.0, 0.0]}}, "report": {"created": [], "removed": [], "merged": [], "folded": []}}, {"edit": {"moveEdge": {"edge": [882, 879], "offset": [0.0, 0.0, -1.0]}}, "report": {"created": [], "removed": [], "merged": [], "folded": []}}, {"edit": {"moveEdge": {"edge": [879, 888], "offset": [1.0, 0.0, 0.0]}}, "report": {"created": [], "removed": [], "merged": [], "folded": []}}],
+    "result": "taper"
+  },
+  {
+    "name": "top split and ridge raised",
+    "start": "box",
+    "steps": [{"edit": {"splitFace": {"face": 107, "from": {"edge": {"corners": [879, 888], "distance": 2.0}}, "to": {"edge": {"corners": [885, 882], "distance": 2.0}}}}, "report": {"created": [136], "removed": [], "merged": [], "folded": []}}, {"edit": {"moveEdge": {"edge": [901, 902], "offset": [0, 2.0, 0]}}, "report": {"created": [], "removed": [], "merged": [], "folded": []}}],
+    "result": "gable"
+  },
+  {
+    "name": "corner drawn in",
+    "start": "box",
+    "steps": [{"edit": {"moveCorner": {"corner": 882, "offset": [-0.5, -0.5, -0.5]}}, "report": {"created": [136, 137, 138], "removed": [], "merged": [], "folded": [[107, [136]], [121, [137]], [128, [138]]]}}],
+    "result": "folded corner"
+  },
+  {
+    "name": "half of the top extruded",
+    "start": "box",
+    "steps": [{"edit": {"splitFace": {"face": 107, "from": {"edge": {"corners": [879, 888], "distance": 2.0}}, "to": {"edge": {"corners": [885, 882], "distance": 2.0}}}}, "report": {"created": [136], "removed": [], "merged": [], "folded": []}}, {"edit": {"extrudeFace": {"face": 136, "distance": 1.0}}, "report": {"created": [137], "removed": [], "merged": [], "folded": []}}],
+    "result": "step"
+  },
+  {
+    "name": "step lowered back",
+    "start": "box",
+    "steps": [{"edit": {"splitFace": {"face": 107, "from": {"edge": {"corners": [879, 888], "distance": 2.0}}, "to": {"edge": {"corners": [885, 882], "distance": 2.0}}}}, "report": {"created": [136], "removed": [], "merged": [], "folded": []}}, {"edit": {"extrudeFace": {"face": 136, "distance": 1.0}}, "report": {"created": [137], "removed": [], "merged": [], "folded": []}}, {"edit": {"extrudeFace": {"face": 136, "distance": -1.0}}, "report": {"created": [], "removed": [136, 137], "merged": [[107, 136]], "folded": []}}],
+    "result": "box"
+  },
+  {
+    "name": "courtyard edges drawn in",
+    "start": "courtyard",
+    "steps": [{"edit": {"moveEdge": {"edge": [888, 885], "offset": [0.0, 0.0, 0.5]}}, "report": {"created": [], "removed": [], "merged": [], "folded": []}}, {"edit": {"moveEdge": {"edge": [885, 882], "offset": [-0.5, 0.0, 0.0]}}, "report": {"created": [], "removed": [], "merged": [], "folded": []}}, {"edit": {"moveEdge": {"edge": [882, 879], "offset": [0.0, 0.0, -0.5]}}, "report": {"created": [], "removed": [], "merged": [], "folded": []}}, {"edit": {"moveEdge": {"edge": [879, 888], "offset": [0.5, 0.0, 0.0]}}, "report": {"created": [], "removed": [], "merged": [], "folded": []}}],
+    "result": "tapered courtyard"
+  },
+  {
+    "name": "step moved back",
+    "start": "box",
+    "steps": [{"edit": {"splitFace": {"face": 107, "from": {"edge": {"corners": [879, 888], "distance": 2.0}}, "to": {"edge": {"corners": [885, 882], "distance": 2.0}}}}, "report": {"created": [136], "removed": [], "merged": [], "folded": []}}, {"edit": {"extrudeFace": {"face": 136, "distance": 1.0}}, "report": {"created": [137], "removed": [], "merged": [], "folded": []}}, {"edit": {"moveFace": {"face": 136, "distance": -1.0}}, "report": {"created": [], "removed": [136, 137], "merged": [[107, 136]], "folded": []}}],
+    "result": "box"
+  },
+  {
+    "name": "top split off centre and its back edge raised",
+    "start": "box",
+    "steps": [{"edit": {"splitFace": {"face": 107, "from": {"edge": {"corners": [879, 888], "distance": 1.0}}, "to": {"edge": {"corners": [885, 882], "distance": 3.0}}}}, "report": {"created": [136], "removed": [], "merged": [], "folded": []}}, {"edit": {"moveEdge": {"edge": [888, 885], "offset": [0, 1.0, 0]}}, "report": {"created": [], "removed": [], "merged": [], "folded": []}}],
+    "result": "lean-to roof"
+  }
+]

@@ -33,34 +33,35 @@ A call that throws leaves the document as it was.
 
 ## Codes
 
-| Code                     | When                                                                                                                                   |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `NotInitialised`         | A call before `OpenGeometry.create` finished                                                                                           |
-| `InvalidParameter`       | A parameter is missing, has the wrong type, or is out of range                                                                         |
-| `InvalidGeometry`        | The input geometry cannot make a valid shape                                                                                           |
-| `InvalidOperand`         | The call does not apply to this body, for example `classifyPoint` on a wire, a wire in `exportStep`, or `copy()`                       |
-| `BodyTypeMismatch`       | The kind makes another body type than the class, such as `new Wire(OG_PRIMITIVE_CUBOID, ...)`, or a rebuild would change the body type |
-| `InvalidTransform`       | A transform cannot be held in a placement, for example a negative scale                                                                |
-| `SharedShape`            | An edit of a shape that instances share, without `{ instances: 'all' }`                                                                |
-| `ToolSharesTargetShape`  | A tool of `operate` is the target, or has the target's shape                                                                           |
-| `DuplicateNode`          | An `ogId` that is already used, or a tool listed twice                                                                                 |
-| `UnknownNode`            | An `ogId` that is not in the document                                                                                                  |
-| `CycleDetected`          | An `addChild` that would make a node its own ancestor                                                                                  |
-| `NotAChild`              | A `removeChild` of a node that is not a child                                                                                          |
-| `EmptyResult`            | A boolean that leaves nothing, or a STEP selection with no solid in it                                                                 |
-| `Disposed`               | A call on a disposed body or on a body from a reset runtime                                                                            |
-| `InvalidMark`            | A call on a released mark                                                                                                              |
-| `CoverageGap`            | The kernel has no method for this pair of surfaces yet. `details.families` names the pair                                              |
-| `UnresolvedIntersection` | The kernel could not trace an intersection                                                                                             |
-| `InvalidTopology`        | The result would not be a valid B-rep                                                                                                  |
-| `UnsupportedGeometry`    | The call needs exact geometry, and the body has approximate geometry                                                                   |
-| `SweepSelfIntersection`  | A sweep would cut through itself                                                                                                       |
-| `LimitExceeded`          | A size limit was reached, such as the 2 000 000 triangle cap of `measure`                                                              |
-| `UnresolvedTessellation` | The kernel could not mesh a face                                                                                                       |
-| `WorkerFailure`          | The display worker failed                                                                                                              |
-| `Cancelled`              | A display request was replaced by a newer one, or a body had no mesh when `settled` resolved                                           |
-| `RevisionConflict`       | An internal revision check failed. Report it as a bug                                                                                  |
-| `KernelPanic`            | The kernel stopped. See below                                                                                                          |
+| Code                     | When                                                                                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NotInitialised`         | A call before `OpenGeometry.create` finished                                                                                                   |
+| `InvalidParameter`       | A parameter is missing, has the wrong type, or is out of range                                                                                 |
+| `InvalidGeometry`        | The input geometry cannot make a valid shape                                                                                                   |
+| `InvalidOperand`         | The call does not apply to this body, for example `classifyPoint` on a wire, a wire in `exportStep`, or `copy()`                               |
+| `BodyTypeMismatch`       | The kind makes another body type than the class, such as `new Wire(OG_PRIMITIVE_CUBOID, ...)`, or a rebuild would change the body type         |
+| `InvalidTransform`       | A transform cannot be held in a placement, for example a negative scale                                                                        |
+| `SharedShape`            | An edit of a shape that instances share, without `{ instances: 'all' }`                                                                        |
+| `ToolSharesTargetShape`  | A tool of `operate` is the target, or has the target's shape                                                                                   |
+| `DuplicateNode`          | An `ogId` that is already used, or a tool listed twice                                                                                         |
+| `UnknownNode`            | An `ogId` that is not in the document                                                                                                          |
+| `CycleDetected`          | An `addChild` that would make a node its own ancestor                                                                                          |
+| `NotAChild`              | A `removeChild` of a node that is not a child                                                                                                  |
+| `EmptyResult`            | A boolean that leaves nothing, or a STEP selection with no solid in it                                                                         |
+| `Disposed`               | A call on a disposed body or on a body from a reset runtime                                                                                    |
+| `InvalidMark`            | A call on a released mark                                                                                                                      |
+| `CoverageGap`            | The kernel has no method for this pair of surfaces yet. `details.families` names the pair                                                      |
+| `UnresolvedIntersection` | The kernel could not trace an intersection                                                                                                     |
+| `InvalidTopology`        | The result would not be a valid B-rep                                                                                                          |
+| `UnsupportedGeometry`    | The call needs exact geometry, and the body has approximate geometry                                                                           |
+| `SweepSelfIntersection`  | A sweep would cut through itself                                                                                                               |
+| `SelfIntersection`       | Two faces of a polyhedron cross, or touch away from a corner or edge that they share. `details.faces` holds their two ids, the lower one first |
+| `LimitExceeded`          | A size limit was reached, such as the 2 000 000 triangle cap of `measure`                                                                      |
+| `UnresolvedTessellation` | The kernel could not mesh a face                                                                                                               |
+| `WorkerFailure`          | The display worker failed                                                                                                                      |
+| `Cancelled`              | A display request was replaced by a newer one, or a body had no mesh when `settled` resolved                                                   |
+| `RevisionConflict`       | An internal revision check failed. Report it as a bug                                                                                          |
+| `KernelPanic`            | The kernel stopped. See below                                                                                                                  |
 
 ## Events
 

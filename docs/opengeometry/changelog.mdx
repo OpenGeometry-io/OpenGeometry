@@ -5,6 +5,22 @@ icon: clock-rotate-left
 rss: true
 ---
 
+<Update label="The next kernel release" description="Not released yet">
+
+A polyhedron keeps its shape with stable ids, its faces can have holes, and flat-faced solids answer plan queries. A polyhedron whose faces cross or touch is now refused.
+
+### Added
+
+- **Shape of a polyhedron.** `OG_PRIMITIVE_POLYHEDRON` takes optional `holes`, `faceIds` and `cornerIds`, and `solid.getPolyhedron()` reads the shape back. Copies, moves, mirrors and a save as JSON keep each id on its face and corner. See [Polyhedron](/opengeometry/api/polyhedron).
+- **Plan queries.** Read the section at a height, the plan outline, the lowest and highest corner, the volume and the face list, from a solid or from a plain shape. See [Queries](/opengeometry/api/polyhedron#queries).
+- **Edits.** `editPolyhedron` moves a face, an edge or a corner, extrudes a face or splits one, on a solid or on a plain shape. Bent faces fold, flat neighbours merge, and a report names each change. See [editPolyhedron](/opengeometry/api/polyhedron#editpolyhedron).
+
+### Changed
+
+- **Faces that cross.** A polyhedron whose faces cross or touch throws `SelfIntersection` on create and rebuild, also when it comes from a saved shape. `details.faces` holds the two face ids, the lower one first. 3.1.0 accepted it.
+
+</Update>
+
 <Update label="3.1.0" description="2026-12-09">
 
 New APIs for boolean face lineage, extrusion face receipts and the model unit of an export. Code written for 3.0.1 runs unchanged.
