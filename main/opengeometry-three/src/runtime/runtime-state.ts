@@ -12,6 +12,8 @@ import type { RecordPool } from '../rendering/records/record-pool';
 
 export type CreateOptions = { workerURL?: string | URL; tessellation?: 'worker' | 'inline' };
 
+export type WorldBrepCache = { entries: Map<string, { key: string; text: string }>; chars: number };
+
 export type LimboEntry = { watermark: number; parent: Body['parent'] };
 
 export type Runtime = {
@@ -35,6 +37,7 @@ export type Runtime = {
   generations: Map<string, number>;
   shapeBuckets: Map<string, { revision: number; floor: number; static: number; error?: unknown }>;
   displayBounds: Map<Body, { revision: bigint; bounds: Bounds | null }>;
+  worldBreps: WorldBrepCache;
   lod: LodState;
   module: WebAssembly.Module;
   createOptions: CreateOptions;

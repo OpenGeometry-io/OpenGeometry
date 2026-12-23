@@ -3,6 +3,8 @@ use super::poly2d::{
     ring_inside2, segment_cross_t2, signed_area2, winding_number2, Edge2, Pt2,
 };
 use crate::brep::GeometryError;
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 pub(crate) struct RingRegion {
     pub(crate) outer: Vec<Pt2>,
@@ -31,7 +33,36 @@ struct WeldedBoundary {
 pub(super) struct VertexWeld {
     reach: f64,
     vertices: Vec<Pt2>,
-    cells: std::collections::HashMap<(i64, i64), Vec<usize>>,
+    cells: KeyMap<(i64, i64), Vec<usize>>,
+}
+
+pub(super) type KeyMap<K, V> = HashMap<K, V, BuildHasherDefault<KeyHasher>>;
+
+#[derive(Default)]
+pub(super) struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.write_u64(u64::from(byte));
+        }
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.0 = (self.0.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+
+    fn write_i64(&mut self, value: i64) {
+        self.write_u64(value as u64);
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.write_u64(value as u64);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
 }
 
 impl std::fmt::Display for RegionBooleanError {
@@ -341,7 +372,7 @@ impl VertexWeld {
         Self {
             reach,
             vertices: Vec::new(),
-            cells: std::collections::HashMap::new(),
+            cells: KeyMap::default(),
         }
     }
 

@@ -4,6 +4,7 @@ import { call } from '../kernel/kernel-session';
 import {
   curvedRegionsJson, decodeCurvedRegions, decodeRegions, encode, regionOperation, regionsJson,
 } from '../world-graph/codec';
+import { packedCurvedRegions, unpackedCurvedRegions } from '../world-graph/curved-region-codec';
 import { worldGraph } from '../world-graph/world-graph-client';
 
 const PLANAR = 'OpenGeometry.booleanRegions2D';
@@ -27,6 +28,14 @@ export function booleanCurvedRegions2D(
   operation: RegionOperation,
 ): CurvedRegion2D[] {
   const kind = regionOperation(operation, CURVED);
+  const aPacked = packedCurvedRegions(a);
+  const bPacked = aPacked && packedCurvedRegions(b);
+  if (aPacked && bPacked) {
+    const regions = unpackedCurvedRegions(
+      call(CURVED, () => worldGraph().booleanCurvedRegions2DPacked(aPacked, bPacked, kind)),
+    );
+    if (regions) return regions;
+  }
   const aJson = curvedRegionsJson(a, CURVED);
   const bJson = curvedRegionsJson(b, CURVED);
   const text = call(CURVED, () => worldGraph().booleanCurvedRegions2D(aJson, bJson, kind));

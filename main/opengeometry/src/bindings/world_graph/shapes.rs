@@ -32,6 +32,11 @@ impl OGWorldGraph {
             .map_err(|error| errors::json(error.into()))
     }
 
+    #[wasm_bindgen(js_name = worldBrepKey)]
+    pub fn world_brep_key(&self, og_id: &str) -> Result<String, JsValue> {
+        self.inner.world_brep_key(og_id).map_err(errors::json)
+    }
+
     #[wasm_bindgen(js_name = faceNormalAt)]
     pub fn face_normal_at(
         &self,

@@ -51,6 +51,7 @@ export function createRuntime(module: WebAssembly.Module, options: CreateOptions
     hostDrawn: new WeakMap(),
     groups: createHostGroups((group) => { if (currentRuntime() === state) dropGroup(state, group); }),
     pending: new Map(), generations: new Map(), shapeBuckets: new Map(), displayBounds: new Map(),
+    worldBreps: { entries: new Map(), chars: 0 },
     lod: createLodState(() => { refreshDisplayed(state); }), module, createOptions: options, poisoned: false,
     flushes: 0, marks: new Map(), flushing: false, surfacePool: new Map(), linePool: new Map(), epoch: nextEpoch(),
   };

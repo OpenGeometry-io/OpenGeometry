@@ -320,3 +320,21 @@ test('the tolerance is 1e-6, the same input gives the same output, and the graph
   assert.equal(geometry.events.length, 0);
   assert.deepEqual(OpenGeometry.markStats(), before);
 });
+
+test('a curved boolean gives the same regions for plain input and for input that JSON must serialise', () => {
+  const asJson = (value) => Object.assign([...value], { toJSON: () => value });
+  const same = (a, b, operation) => assert.deepEqual(
+    OpenGeometry.booleanCurvedRegions2D(a, b, operation),
+    OpenGeometry.booleanCurvedRegions2D(asJson(a), asJson(b), operation),
+  );
+  const cases = [
+    [[curvedRegion(-0, -0, 4, 4, [1, 1, 2, 2]), sector(0, 1)], [curvedRegion(3, -1, 6, 2), disk(-0, 0.5)]],
+    [[sector(0, Math.PI / 2)], [curvedRegion(1.2, -0.2, 1.8, 2.2)]],
+    [[curvedRegion(0, 0, 1, 1), curvedRegion(1, 0, 2, 1)], [curvedRegion(0.5, 0, 1.5, 1)]],
+  ];
+  for (const [a, b] of cases) {
+    same(a, b, 'union');
+    same(a, b, 'intersection');
+    same(a, b, 'subtraction');
+  }
+});

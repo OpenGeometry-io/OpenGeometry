@@ -2,11 +2,13 @@ mod edge;
 
 pub(crate) use edge::{intersections, reversed_ring, CurveEdge2, CurveRegion2};
 
-use super::boolean2d::{PlanarBooleanOp, VertexWeld};
+use super::boolean2d::{KeyMap, PlanarBooleanOp, VertexWeld};
 use super::poly2d::Pt2;
 use crate::brep::GeometryError;
-use edge::{add, canonicalize_ring, compare_points, cross, distance, dot, p, scale, Boxes};
-use std::collections::HashMap;
+use edge::{
+    add, canonicalize_ring, compare_points, cross, distance, dot, intersections_into, p, scale,
+    Boxes,
+};
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 struct CurveBoundary {
@@ -256,23 +258,28 @@ fn arc_winding(point: Pt2, arc: &CurveEdge2, eps: f64) -> i32 {
 
 fn subdivided_edges(edges: &[CurveEdge2], eps: f64) -> Vec<CurveEdge2> {
     let mut split = Vec::new();
+    let mut hits = Vec::new();
+    let mut ts = Vec::new();
+    let mut clean: Vec<f64> = Vec::new();
     let bounds = Boxes::new(edges.iter().map(|edge| edge.bounds(2.0 * eps)).collect());
     for (index, edge) in edges.iter().enumerate() {
-        let mut ts = vec![0.0, 1.0];
+        ts.clear();
+        ts.extend([0.0, 1.0]);
         for other_index in bounds.touching(bounds.of(index)) {
             let other = &edges[other_index];
             if index == other_index {
                 continue;
             }
-            for point in intersections(edge, other, eps) {
+            intersections_into(edge, other, eps, &mut hits);
+            for &point in &hits {
                 if let Some(t) = edge.parameter(point, eps) {
                     ts.push(t);
                 }
             }
         }
         ts.sort_by(|x, y| x.total_cmp(y));
-        let mut clean: Vec<f64> = Vec::new();
-        for t in ts {
+        clean.clear();
+        for &t in &ts {
             if clean
                 .last()
                 .is_none_or(|last| (t - last) * edge.length() > eps)
@@ -300,7 +307,7 @@ fn boundary_edges(split: Vec<CurveEdge2>, eps: f64, filled: impl Fn(Pt2) -> bool
     let mut weld = VertexWeld::new(eps);
     let mut edges = Vec::new();
     let mut ends = Vec::new();
-    let mut seen: HashMap<(usize, usize), Vec<Pt2>> = HashMap::new();
+    let mut seen: KeyMap<(usize, usize), Vec<Pt2>> = KeyMap::default();
     let bounds = Boxes::new(split.iter().map(|edge| edge.bounds(eps)).collect());
     for (index, edge) in split.iter().enumerate() {
         let (at, reach) = probe_site(edge, index, &split, &bounds, eps);

@@ -1,7 +1,7 @@
 use super::error::{ErrorCode, ErrorDetails, GraphError};
 use super::graph::WorldGraph;
 use super::node::{EditScope, Node};
-use super::placement::is_identity;
+use super::placement::{entries, is_identity};
 use super::shape_store::Shape;
 use crate::brep::{prevalidated_placed, BrepEnvelope};
 use crate::math::Point3;
@@ -42,6 +42,22 @@ impl WorldGraph {
         let mut brep = prevalidated_placed(&shape.brep, world.frame, world.scale)?;
         brep.revision = shape.revision;
         Ok(Arc::new(brep))
+    }
+
+    pub fn world_brep_key(&self, og_id: &str) -> Result<String, GraphError> {
+        let node = self.node(og_id)?;
+        let shape = self.shape(og_id)?;
+        let world = self.world_placement(og_id)?;
+        let bits: Vec<String> = entries(world)
+            .iter()
+            .map(|value| format!("{:016x}", value.to_bits()))
+            .collect();
+        Ok(format!(
+            "{}@{}:{}",
+            node.shape.as_deref().unwrap_or_default(),
+            shape.revision,
+            bits.join(":")
+        ))
     }
 
     pub fn face_normal_at(
