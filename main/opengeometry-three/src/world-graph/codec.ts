@@ -199,7 +199,7 @@ function isNumbers(value: unknown, length: number): boolean {
   return Array.isArray(value) && value.length === length && value.every(isNumber);
 }
 
-function isPoint(value: unknown): value is [number, number, number] {
+export function isPoint(value: unknown): value is [number, number, number] {
   return isNumbers(value, 3);
 }
 

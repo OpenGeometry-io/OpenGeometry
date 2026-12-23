@@ -5,6 +5,10 @@ import type { Events, Listener } from './dto/events';
 import type { AnalyticExchangeBodyV2 } from './dto/ifc-body';
 import type { MarkStats } from './dto/mark-stats';
 import type {
+  HeightBounds, PlanRegion, PolyhedronEdit, PolyhedronEditResult, PolyhedronFace,
+} from './dto/polyhedron';
+import type { PolyhedronParams } from './dto/primitives';
+import type {
   CurvedRegion2D, OffsetHole, OffsetPath2D, OffsetPolylineOptions, OffsetRegion, RegionOperation,
 } from './dto/regions';
 import type { StepExport } from './dto/step-export';
@@ -16,6 +20,10 @@ import { transaction } from './marks/transaction';
 import {
   offsetCurvedRingVariable, offsetPolyline, offsetPolylineRegions, offsetRingVariable,
 } from './operations/offsets';
+import {
+  editPolyhedron, polyhedronFaces, polyhedronHeightBounds, polyhedronPlanOutline, polyhedronSectionAtHeight,
+  polyhedronVolume,
+} from './operations/polyhedra';
 import { booleanCurvedRegions2D, booleanRegions2D, insetCurvedRegion2D } from './operations/regions';
 import { resolveHit } from './picking/resolve-hit';
 import { flush } from './rendering/geometry/geometry-scheduler';
@@ -125,6 +133,19 @@ export class OpenGeometry {
     distance: number,
     options: OffsetPolylineOptions = {},
   ): OffsetPath2D { return offsetPolyline(path, distance, options); }
+
+  static polyhedronSectionAtHeight(shape: PolyhedronParams, height: number): PlanRegion[] {
+    return polyhedronSectionAtHeight(shape, height);
+  }
+
+  static polyhedronPlanOutline(shape: PolyhedronParams): PlanRegion[] { return polyhedronPlanOutline(shape); }
+  static polyhedronHeightBounds(shape: PolyhedronParams): HeightBounds { return polyhedronHeightBounds(shape); }
+  static polyhedronVolume(shape: PolyhedronParams): number { return polyhedronVolume(shape); }
+  static polyhedronFaces(shape: PolyhedronParams): PolyhedronFace[] { return polyhedronFaces(shape); }
+
+  static editPolyhedron(shape: PolyhedronParams, edit: PolyhedronEdit): PolyhedronEditResult {
+    return editPolyhedron(shape, edit);
+  }
 
   static mark(): OGMark { return createMark(); }
   static markStats(): MarkStats { return markStats(); }

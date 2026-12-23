@@ -109,7 +109,7 @@ impl GraphError {
         }
     }
 
-    pub(super) fn of_polyhedron(error: GeometryError) -> Self {
+    pub(crate) fn of_polyhedron(error: GeometryError) -> Self {
         match error {
             GeometryError::InvalidGeometry(message)
             | GeometryError::UnresolvedIntersection(message) => {

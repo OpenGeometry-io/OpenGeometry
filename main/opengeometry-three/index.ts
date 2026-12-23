@@ -29,5 +29,9 @@ export type {
   RegularPolygonParams, SlotParams, RoundedRectangleParams,
 } from './src/dto/primitives';
 export type {
+  CornerOrEdgePoint, HeightBounds, PlanRegion, PolyhedronEdit, PolyhedronEditReport, PolyhedronEditResult,
+  PolyhedronFace, PolyhedronShape,
+} from './src/dto/polyhedron';
+export type {
   CurvedRegion2D, CurvedRegionEdge, OffsetHole, OffsetPath2D, OffsetPolylineOptions, OffsetRegion,
 } from './src/dto/regions';
