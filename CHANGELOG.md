@@ -14,6 +14,28 @@ All notable changes to the `opengeometry` package are in this file. The format f
   ID, and a WebAssembly file that differs in one byte gives another, even when the package
   version is the same. Key results derived from the kernel on it. Import it from `opengeometry`,
   or from `opengeometry/build-id`, which loads no other module.
+- A polyhedron keeps its shape. `OG_PRIMITIVE_POLYHEDRON` takes optional `holes`, `faceIds` and
+  `cornerIds`, so a face can have holes, such as the top of a box around a courtyard.
+  `solid.getPolyhedron()` returns the shape as a `PolyhedronShape`. Copies, `transform`,
+  `mirror` and a save as JSON keep each id on its face and corner.
+- Five queries for solids with flat faces: `sectionAtHeight`, `planOutline`, `heightBounds`,
+  `planarVolume` and `polyhedronFaces` on `Solid`. `OpenGeometry.polyhedronSectionAtHeight`,
+  `polyhedronPlanOutline`, `polyhedronHeightBounds`, `polyhedronVolume` and `polyhedronFaces`
+  give the same answers for a shape, with no body in the document. New types: `PlanRegion`,
+  `HeightBounds` and `PolyhedronFace`.
+- `solid.editPolyhedron(edit)` and `OpenGeometry.editPolyhedron(shape, edit)` move a face, an edge
+  or a corner, extrude a face, or split one. A face that bends is folded into flat pieces, and
+  neighbours that come into one plane are merged. Faces and corners that stay keep their ids, and
+  the report names the created, removed, merged and folded faces. New types: `PolyhedronEdit`,
+  `CornerOrEdgePoint`, `PolyhedronEditResult` and `PolyhedronEditReport`.
+
+### Changed
+
+- A polyhedron whose faces cross or touch throws `SelfIntersection` on create and rebuild, also
+  when it comes from a saved shape. `details.faces` holds the two face ids, the lower one first.
+  3.1.0 accepted it.
+- Rust crate: `Primitive::Polyhedron` holds a `PolyhedronShape` in place of `points` and `faces`.
+  See "Unreleased" in [MIGRATION.md](./MIGRATION.md).
 
 ## [3.1.0] - 2026-12-09
 

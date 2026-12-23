@@ -19,6 +19,7 @@ import {
 import type { GeometryRecord } from '../rendering/records/geometry-record';
 import { bodyKey, runtime } from '../runtime/runtime-state';
 import { encode, operationParams, polylinePoints, scope } from '../world-graph/codec';
+import { primitiveJson } from '../world-graph/polyhedron-codec';
 import { node, worldGraph } from '../world-graph/world-graph-client';
 import type { Appearance, BodyOptions } from './body-options';
 import { derivePose, keepPose, poseMemory } from './body-placement';
@@ -246,7 +247,7 @@ export abstract class Body extends THREE.Group<BodyEventMap> {
       const operation = encode(operationParams(kind, params, label));
       call(label, () => graph.rebuildOperation(this.ogId, operation, scope(options)));
     } else {
-      call(label, () => graph.rebuildPrimitive(this.ogId, encode({ kind, ...params }), scope(options)));
+      call(label, () => graph.rebuildPrimitive(this.ogId, primitiveJson(kind, params, label), scope(options)));
     }
     flush();
   }

@@ -17,6 +17,7 @@ pub enum GeometryError {
     UnresolvedIntersection(String),
     UnresolvedTessellation(String),
     LimitExceeded(String),
+    SelfIntersection { faces: [u64; 2] },
 }
 
 impl From<MathError> for GeometryError {

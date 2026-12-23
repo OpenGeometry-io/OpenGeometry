@@ -250,6 +250,46 @@
     "page": "opengeometry/api/constants"
   },
   {
+    "export": "CornerOrEdgePoint",
+    "kind": "type",
+    "page": "opengeometry/api/polyhedron"
+  },
+  {
+    "export": "HeightBounds",
+    "kind": "type",
+    "page": "opengeometry/api/polyhedron"
+  },
+  {
+    "export": "PlanRegion",
+    "kind": "type",
+    "page": "opengeometry/api/polyhedron"
+  },
+  {
+    "export": "PolyhedronEdit",
+    "kind": "type",
+    "page": "opengeometry/api/polyhedron"
+  },
+  {
+    "export": "PolyhedronEditReport",
+    "kind": "type",
+    "page": "opengeometry/api/polyhedron"
+  },
+  {
+    "export": "PolyhedronEditResult",
+    "kind": "type",
+    "page": "opengeometry/api/polyhedron"
+  },
+  {
+    "export": "PolyhedronFace",
+    "kind": "type",
+    "page": "opengeometry/api/polyhedron"
+  },
+  {
+    "export": "PolyhedronShape",
+    "kind": "type",
+    "page": "opengeometry/api/polyhedron"
+  },
+  {
     "export": "CurvedRegion2D",
     "kind": "type",
     "page": "opengeometry/api/regions"

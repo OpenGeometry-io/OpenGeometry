@@ -4,6 +4,8 @@ mod hierarchy;
 mod ifc_body;
 mod marks;
 mod placement;
+mod polyhedron;
+mod polyhedron_edit;
 mod rebuild;
 mod shapes;
 

@@ -6,6 +6,7 @@ use super::graph::WorldGraph;
 use super::node::EditScope;
 use super::operands::{extrusion_profiles, profile_loop, sweep_path};
 use super::primitive::{check_body_type, check_no_plane, CreateOptions};
+use super::shape_store::Shape;
 use crate::brep::{BodyType, BrepEnvelope, Similarity3, GROUND};
 use crate::operations::creating::revolve::{self, Axis};
 use crate::operations::creating::{extrude, sweep};
@@ -190,7 +191,7 @@ impl WorldGraph {
                     "reserved shape id changed",
                 ));
             }
-            draft.add_body(&id, shape_id.clone(), brep, Vec::new(), &parent, local)?;
+            draft.add_body(&id, shape_id.clone(), Shape::new(brep), &parent, local)?;
             draft.note_validated(&shape_id);
             created = Some(id);
             Ok(())
@@ -250,6 +251,7 @@ impl WorldGraph {
             shape.brep = Arc::new(brep);
             shape.revision = revision;
             shape.edge_keys.clear();
+            shape.polyhedron = None;
             shape.report = None;
             Ok(())
         })

@@ -4,6 +4,8 @@ mod cuboid;
 mod cylinder;
 mod internal;
 mod polyhedron;
+mod polyhedron_crossing;
+mod polyhedron_edit;
 mod polyline;
 mod profile;
 mod profile_wire;
@@ -30,7 +32,11 @@ pub(crate) use internal::{
     arc_edged_extrusion_with_faces, cylinder_with_circular_hole_with_caps,
     linear_extrusion_with_faces, ExtrusionBuild, ExtrusionCaps, ExtrusionRingFaces,
 };
-pub use polyhedron::polyhedron;
+pub use polyhedron::{polyhedron, CornerId, FaceId, PolyhedronShape};
+pub use polyhedron_edit::{
+    edit_polyhedron, extrude_face, move_corner, move_edge, move_face, reshape, split_face,
+    CornerOrEdgePoint, EditReport, PolyhedronEdit,
+};
 pub use polyline::{polyline, polyline_with_keys};
 pub use profile::ProfileEdge;
 pub(super) use profile::{

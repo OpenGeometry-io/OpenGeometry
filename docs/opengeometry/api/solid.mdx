@@ -42,7 +42,7 @@ console.log(base.getReport()?.report.operation);
 | `OG_PRIMITIVE_SPHERE`          | `{ radius }`                                                   |
 | `OG_PRIMITIVE_CONE`            | `{ radiusBottom, radiusTop, height }`                          |
 | `OG_PRIMITIVE_TORUS`           | `{ majorRadius, minorRadius }`                                 |
-| `OG_PRIMITIVE_POLYHEDRON`      | `{ points, faces }`                                            |
+| `OG_PRIMITIVE_POLYHEDRON`      | `{ points, faces, holes?, faceIds?, cornerIds? }`              |
 | `OG_OPERATION_EXTRUDE`         | `{ profile, holes?, distance }`                                |
 | `OG_OPERATION_SWEEP`           | `{ profile, path, caps? }`                                     |
 | `OG_OPERATION_REVOLVE`         | `{ profile, axis? }`                                           |
@@ -93,6 +93,8 @@ See [Read the faces created by an extrusion](/opengeometry/guides/extrude#read-t
 `getReport(): ShapeReport | null`
 
 The report of the last boolean or shell: `{ report, handlers, revision }`. `report` has `operation`, `quality`, `contacts`, `coincident` and `face_mappings`. It is `null` before the first `operate`, and after a `rebuild` or a `mirror`.
+
+`getPolyhedron`, `editPolyhedron`, `sectionAtHeight`, `planOutline`, `heightBounds`, `planarVolume` and `polyhedronFaces` are on [Polyhedron](/opengeometry/api/polyhedron).
 
 ## Copies
 

@@ -1,7 +1,7 @@
 use crate::brep::GeometryError;
 use crate::geom2d::{point_in_ring2, segments_cross2, self_intersects2, Pt2};
 
-fn signed_area(points: &[[f64; 2]]) -> f64 {
+pub(crate) fn signed_area(points: &[[f64; 2]]) -> f64 {
     points
         .iter()
         .zip(points.iter().cycle().skip(1))
@@ -18,7 +18,7 @@ pub(crate) fn orient_profile_loop(points: &mut [[f64; 2]], ccw: bool) -> bool {
     reversed
 }
 
-fn segment_distance(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+pub(crate) fn segment_distance(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     let edge = [b[0] - a[0], b[1] - a[1]];
     let length_squared = edge[0].mul_add(edge[0], edge[1] * edge[1]);
     if length_squared == 0.0 {

@@ -7,6 +7,9 @@ import type {
 } from '../dto/boolean-lineage';
 import type { ShapeReport } from '../dto/boolean-report';
 import type { ExtrusionReceipt } from '../dto/extrusion-receipt';
+import type {
+  HeightBounds, PlanRegion, PolyhedronEdit, PolyhedronEditResult, PolyhedronFace, PolyhedronShape,
+} from '../dto/polyhedron';
 import { bodyKey, currentRuntime, runtime } from '../runtime/runtime-state';
 import { decodeBooleanLineage } from '../world-graph/boolean-lineage-codec';
 import { decodeShapeReport, encode, operationParams, scope } from '../world-graph/codec';
@@ -15,6 +18,9 @@ import { creation, node, worldGraph } from '../world-graph/world-graph-client';
 import { Body } from './body';
 import { createBody, existingParams } from './body-factory';
 import type { BodyOptions } from './body-options';
+import {
+  editSolid, heightBounds, planarVolume, planOutline, sectionAtHeight, solidFaces, storedPolyhedron,
+} from './polyhedron-methods';
 import type { SystemAssembly } from './system-assembly';
 import { Wire } from './wire';
 
@@ -139,6 +145,36 @@ export class Solid extends Body {
   getReport(): ShapeReport | null {
     this.check('Solid.getReport');
     return decodeShapeReport(call('Solid.getReport', () => worldGraph().report(this.ogId)), 'Solid.getReport');
+  }
+  getPolyhedron(): PolyhedronShape | null {
+    this.check('Solid.getPolyhedron');
+    return storedPolyhedron(this.ogId);
+  }
+  editPolyhedron(edit: PolyhedronEdit, options: { instances?: 'all' } = {}): PolyhedronEditResult {
+    this.check('Solid.editPolyhedron');
+    const result = editSolid(this.ogId, edit, options);
+    flush();
+    return result;
+  }
+  sectionAtHeight(height: number): PlanRegion[] {
+    this.check('Solid.sectionAtHeight');
+    return sectionAtHeight(this.ogId, height);
+  }
+  planOutline(): PlanRegion[] {
+    this.check('Solid.planOutline');
+    return planOutline(this.ogId);
+  }
+  heightBounds(): HeightBounds {
+    this.check('Solid.heightBounds');
+    return heightBounds(this.ogId);
+  }
+  planarVolume(): number {
+    this.check('Solid.planarVolume');
+    return planarVolume(this.ogId);
+  }
+  polyhedronFaces(): PolyhedronFace[] {
+    this.check('Solid.polyhedronFaces');
+    return solidFaces(this.ogId);
   }
   instance(options: { ogId?: string; parent?: SystemAssembly } = {}): Solid {
     this.check('Solid.instance');

@@ -10,8 +10,10 @@ use super::change_log::ChangeSet;
 use super::error::{ErrorCode, ErrorContext, GraphError};
 use super::graph::WorldGraph;
 use super::node::EditScope;
+use super::shape_store::Shape;
 use crate::brep::{Accuracy, BodyType, BrepEnvelope, Frame3, Similarity3, GROUND};
 use crate::math::Point3;
+use crate::primitives::{edit_polyhedron, EditReport, PolyhedronEdit};
 use serde::{Deserialize, Serialize};
 use sizes::wrong_body_type;
 use std::sync::Arc;
@@ -69,6 +71,7 @@ impl WorldGraph {
                     "reserved shape id changed",
                 ));
             }
+            let polyhedron = primitive.polyhedron();
             let (brep, edge_keys) = build_primitive(shape_id.clone(), primitive, accuracy)?;
             if brep.body_type()? != body_type {
                 return Err(GraphError::code(
@@ -76,7 +79,12 @@ impl WorldGraph {
                     "primitive produced the wrong body type",
                 ));
             }
-            draft.add_body(&id, shape_id, brep, edge_keys, &options.parent, local)?;
+            let shape = Shape {
+                edge_keys,
+                polyhedron,
+                ..Shape::new(brep)
+            };
+            draft.add_body(&id, shape_id, shape, &options.parent, local)?;
             created = Some(id);
             Ok(())
         })?;
@@ -98,6 +106,25 @@ impl WorldGraph {
             .map_err(|error| error.in_context(ErrorContext::Rebuild))
     }
 
+    pub fn edit_polyhedron(
+        &mut self,
+        og_id: &str,
+        edit: &PolyhedronEdit,
+        scope: EditScope,
+    ) -> Result<(ChangeSet, EditReport), GraphError> {
+        let shape = self.ensure_editable(og_id, scope)?;
+        let polyhedron = shape.polyhedron.as_deref().ok_or_else(|| {
+            GraphError::code(ErrorCode::InvalidOperand, "body has no polyhedron shape")
+        })?;
+        let (edited, report) = edit_polyhedron(polyhedron, edit, self.accuracy)
+            .map_err(|error| GraphError::of_polyhedron(error).in_context(ErrorContext::Rebuild))?;
+        if edited == *polyhedron {
+            return Ok((self.changes_since(self.revision)?, report));
+        }
+        let changes = self.rebuild_primitive(og_id, Primitive::Polyhedron(edited), scope)?;
+        Ok((changes, report))
+    }
+
     fn try_rebuild_primitive(
         &mut self,
         og_id: &str,
@@ -117,6 +144,7 @@ impl WorldGraph {
         let accuracy = self.accuracy;
         let actual_type = primitive.body_type();
         self.mutate(|candidate| {
+            let polyhedron = primitive.polyhedron();
             let (mut brep, edge_keys) = build_primitive(shape_id.clone(), primitive, accuracy)?;
             if actual_type != expected_type {
                 return Err(GraphError::code(
@@ -138,6 +166,7 @@ impl WorldGraph {
             shape.brep = Arc::new(brep);
             shape.revision = next_revision;
             shape.edge_keys = edge_keys;
+            shape.polyhedron = polyhedron;
             shape.report = None;
             Ok(())
         })
