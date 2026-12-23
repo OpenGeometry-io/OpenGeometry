@@ -1,9 +1,8 @@
-use super::planar_section::{local_ring, planar_faces, ring_vertices, PlanarFace};
+use super::planar_section::{planar_faces, ring_vertices, PlanarFace};
 use crate::brep::{Accuracy, BrepEnvelope, Frame3, GeometryError};
-use crate::geom2d::{
-    boolean_oriented_regions, regions_from_edges_by, PlanarBooleanOp, Pt2, RingRegion,
-};
+use crate::geom2d::{regions_from_edges_by, Pt2};
 use crate::math::{add, cross, dot, finite, scale, sub, Interval, Point3};
+use std::collections::HashMap;
 
 const PLAN: Frame3 = Frame3 {
     origin: [0.0; 3],
@@ -48,18 +47,13 @@ pub fn section_at_height(
         tolerance: accuracy.geometric,
     };
     let faces = flat_faces(body, accuracy)?;
-    let [below, above] = [Side::Below, Side::Above].map(|side| {
+    let chains = [Side::Below, Side::Above].map(|side| {
         faces
             .iter()
             .flat_map(|face| level.edges(face, side))
-            .collect::<Vec<_>>()
+            .collect()
     });
-    let regions = regions_from_edges_by(
-        &[below.as_slice(), &above].concat(),
-        accuracy.intersection,
-        |point| encloses(&below, point) || encloses(&above, point),
-    )?;
-    Ok(plan_regions(regions, accuracy))
+    enclosed_regions(&chains, accuracy)
 }
 
 pub fn plan_outline(
@@ -67,19 +61,7 @@ pub fn plan_outline(
     accuracy: Accuracy,
 ) -> Result<Vec<Region2>, GeometryError> {
     let faces = flat_faces(body, accuracy)?;
-    let undersides = faces
-        .iter()
-        .filter(|face| dot(face.frame.z, PLAN.z) > 1.0e-10)
-        .flat_map(rings)
-        .map(|ring| local_ring(ring, PLAN))
-        .collect::<Vec<_>>();
-    let regions = boolean_oriented_regions(
-        &undersides,
-        &[],
-        PlanarBooleanOp::Union,
-        accuracy.intersection,
-    )?;
-    Ok(plan_regions(regions, accuracy))
+    enclosed_regions(&[underside_edges(&faces)], accuracy)
 }
 
 pub fn height_bounds(body: &BrepEnvelope) -> Result<Interval, GeometryError> {
@@ -141,6 +123,31 @@ fn area_vector(face: &PlanarFace) -> Point3 {
     scale(doubled, 0.5)
 }
 
+fn underside_edges(faces: &[PlanarFace]) -> Vec<(Pt2, Pt2)> {
+    let edges = faces
+        .iter()
+        .filter(|face| dot(face.frame.z, PLAN.z) > 0.0)
+        .flat_map(rings)
+        .flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)))
+        .collect::<Vec<_>>();
+    let key = |from: &Point3, to: &Point3| [*from, *to].map(|point| point.map(f64::to_bits));
+    let mut unpaired = HashMap::new();
+    for (from, to) in &edges {
+        *unpaired.entry(key(from, to)).or_insert(0_usize) += 1;
+    }
+    edges
+        .into_iter()
+        .filter(|(from, to)| match unpaired.get_mut(&key(to, from)) {
+            Some(reverse) if *reverse > 0 => {
+                *reverse -= 1;
+                false
+            }
+            _ => true,
+        })
+        .map(|(from, to)| (Pt2::new(from[0], from[2]), Pt2::new(to[0], to[2])))
+        .collect()
+}
+
 impl Level {
     fn edges(&self, face: &PlanarFace, side: Side) -> Vec<(Pt2, Pt2)> {
         let mut crossings = rings(face)
@@ -199,14 +206,40 @@ fn encloses(edges: &[(Pt2, Pt2)], point: Pt2) -> bool {
         != 0
 }
 
-fn plan_regions(regions: Vec<RingRegion>, accuracy: Accuracy) -> Vec<Region2> {
-    let corners = |ring: &Vec<Pt2>| turning_points(ring, accuracy.intersection);
-    regions
+fn enclosed_regions(
+    chains: &[Vec<(Pt2, Pt2)>],
+    accuracy: Accuracy,
+) -> Result<Vec<Region2>, GeometryError> {
+    let mut corners = Vec::new();
+    let chains = chains
+        .iter()
+        .map(|edges| joined_edges(edges, &mut corners, accuracy.geometric))
+        .collect::<Vec<_>>();
+    let regions = regions_from_edges_by(&chains.concat(), accuracy.intersection, |point| {
+        chains.iter().any(|edges| encloses(edges, point))
+    })?;
+    let turning = |ring: &Vec<Pt2>| turning_points(ring, accuracy.intersection);
+    Ok(regions
         .iter()
         .map(|region| Region2 {
-            outer: corners(&region.outer),
-            holes: region.holes.iter().map(corners).collect(),
+            outer: turning(&region.outer),
+            holes: region.holes.iter().map(turning).collect(),
         })
+        .collect())
+}
+
+fn joined_edges(edges: &[(Pt2, Pt2)], corners: &mut Vec<Pt2>, reach: f64) -> Vec<(Pt2, Pt2)> {
+    let mut corner = |point: Pt2| {
+        let near = |other: &&Pt2| (other.x - point.x).hypot(other.z - point.z) <= reach;
+        if let Some(&found) = corners.iter().find(near) {
+            return found;
+        }
+        corners.push(point);
+        point
+    };
+    edges
+        .iter()
+        .map(|&(from, to)| (corner(from), corner(to)))
         .collect()
 }
 
@@ -215,7 +248,13 @@ fn turning_points(ring: &[Pt2], tolerance: f64) -> Vec<[f64; 2]> {
     let last = ring[ring.len() - 1];
     for (index, point) in ring.iter().enumerate() {
         let before = corners.last().copied().unwrap_or([last.x, last.z]);
-        let after = ring[(index + 1) % ring.len()];
+        let after = ring
+            .get(index + 1)
+            .copied()
+            .unwrap_or_else(|| match corners.first() {
+                Some(first) => Pt2::new(first[0], first[1]),
+                None => ring[0],
+            });
         let arriving = [point.x - before[0], point.z - before[1]];
         let leaving = [after.x - point.x, after.z - point.z];
         let turn = arriving[0] * leaving[1] - arriving[1] * leaving[0];

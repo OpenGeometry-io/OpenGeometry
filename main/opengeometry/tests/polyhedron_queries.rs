@@ -101,6 +101,29 @@ fn chamfered() -> BrepEnvelope {
     solid(&points, &CORNER_FOLDED_FACES)
 }
 
+fn united(first: &BrepEnvelope, second: &BrepEnvelope) -> BrepEnvelope {
+    boolean_brep(first, second, BooleanOp::Union, "united".into())
+        .unwrap()
+        .brep
+}
+
+fn block([x, z]: [f64; 2], [far_x, far_z]: [f64; 2], bottom: f64, top: f64) -> BrepEnvelope {
+    let plan = [[x, z], [far_x, z], [far_x, far_z], [x, far_z]];
+    solid(&quad_prism(plan, bottom, plan, top), &BOX_FACES)
+}
+
+fn upright_prism(profile: Vec<[f64; 2]>) -> BrepEnvelope {
+    linear_extrusion(
+        "prism".into(),
+        Frame3::IDENTITY,
+        profile,
+        Vec::new(),
+        2.0,
+        Accuracy::STANDARD,
+    )
+    .unwrap()
+}
+
 fn without(tool: Vec<Point3>) -> BrepEnvelope {
     boolean_brep(
         &solid(&box_points(), &BOX_FACES),
@@ -137,6 +160,35 @@ fn holed_courtyard() -> BrepEnvelope {
         Accuracy::STANDARD,
     )
     .unwrap()
+}
+
+fn wall_with_window(frame: Frame3) -> BrepEnvelope {
+    linear_extrusion(
+        "wall".into(),
+        frame,
+        vec![[0.0, 0.0], [4.0, 0.0], [4.0, 3.0], [0.0, 3.0]],
+        vec![vec![[1.0, 1.0], [3.0, 1.0], [3.0, 2.0], [1.0, 2.0]]],
+        0.5,
+        Accuracy::STANDARD,
+    )
+    .unwrap()
+}
+
+fn turned_leaning_box(turn: f64, lean: [f64; 2], shift: f64) -> BrepEnvelope {
+    let (sine, cosine) = turn.sin_cos();
+    let points = box_points()
+        .iter()
+        .map(|&[x, y, z]| {
+            let x = if y > 0.0 && x > 0.0 { x + lean[0] } else { x };
+            let z = if y > 0.0 && z > 0.0 { z + lean[1] } else { z };
+            [
+                x * cosine - z * sine + shift,
+                y,
+                x * sine + z * cosine - shift,
+            ]
+        })
+        .collect::<Vec<_>>();
+    solid(&points, &BOX_FACES)
 }
 
 fn archway() -> BrepEnvelope {
@@ -240,6 +292,57 @@ fn section_through_two_legs_returns_two_regions_and_the_lintel_joins_them() {
 }
 
 #[test]
+fn section_through_a_window_in_a_wall_face_leaves_the_two_sides() {
+    let along_z = Frame3 {
+        origin: [0.0; 3],
+        x: [0.0, 0.0, 1.0],
+        y: [0.0, 1.0, 0.0],
+        z: [-1.0, 0.0, 0.0],
+    };
+    let walls = [
+        (
+            Frame3::IDENTITY,
+            [[0.0, 0.0], [4.0, 0.0], [4.0, 0.5], [0.0, 0.5]],
+        ),
+        (along_z, [[-0.5, 0.0], [0.0, 0.0], [0.0, 4.0], [-0.5, 4.0]]),
+    ];
+    for (frame, whole) in walls {
+        let body = wall_with_window(frame);
+        let regions = section(&body, 1.5);
+        assert_eq!(regions.len(), 2, "{regions:?}");
+        for region in &regions {
+            assert!(region.holes.is_empty());
+            assert!((twice_area(&region.outer) - 1.0).abs() <= 1e-9);
+        }
+        assert_outline(&section(&body, 0.5), &whole);
+        assert_outline(&outline(&body), &whole);
+    }
+}
+
+#[test]
+fn plan_outline_of_a_wall_that_leans_by_the_tolerance_is_closed() {
+    for shift in [0.0, 500_000.0] {
+        for size in [1e-12, 1e-10, 9.99e-10, 1e-9, 1.05e-9, 5e-9, 1e-6] {
+            for lean in [[size, 0.0], [size, size]] {
+                for turn in 0..100 {
+                    let body = turned_leaning_box(f64::from(turn) * 0.0628, lean, shift);
+                    let regions = outline(&body);
+                    assert_eq!(regions.len(), 1, "{regions:?}");
+                    assert!(regions[0].holes.is_empty(), "{regions:?}");
+                    let [x, z] = regions[0].outer[0];
+                    let local = regions[0]
+                        .outer
+                        .iter()
+                        .map(|point| [point[0] - x, point[1] - z])
+                        .collect::<Vec<_>>();
+                    assert!((twice_area(&local) - 32.0).abs() <= 1e-4, "{regions:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn section_of_a_nearly_flat_roof_stops_at_the_slope_line() {
     let mut points = box_points();
     points[6][1] = 3.004;
@@ -277,6 +380,39 @@ fn plan_outline_keeps_a_courtyard_open_and_drops_seams_between_faces() {
     assert_yard(&outline(&holed_courtyard()));
     assert_outline(&outline(&ridged(5.0)), &PLAN);
     assert_outline(&outline(&stepped()), &PLAN);
+}
+
+#[test]
+fn plan_outline_closes_where_two_parts_touch_along_an_underside_edge() {
+    let keel = upright_prism(vec![[0.0, 0.0], [1.0, 3.0], [-1.0, 3.0]]);
+    let wing = upright_prism(vec![[0.0, 0.0], [4.0, 0.0], [4.0, 1.0]]);
+    let body = united(&keel, &wing);
+    assert!((planar_volume(&body).unwrap() - 10.0).abs() <= 1e-9);
+    assert_outline(
+        &outline(&body),
+        &[[-1.0, 0.0], [4.0, 0.0], [4.0, 2.0], [-1.0, 2.0]],
+    );
+}
+
+#[test]
+fn plan_outline_covers_undersides_that_lie_over_each_other_once() {
+    let stem = united(
+        &block([0.0, 0.0], [4.0, 4.0], 0.0, 1.0),
+        &block([0.0, 0.0], [1.0, 4.0], 0.5, 3.0),
+    );
+    let bracket = united(&stem, &block([0.0, 0.0], [6.0, 4.0], 2.0, 4.0));
+    assert_outline(
+        &outline(&bracket),
+        &[[0.0, 0.0], [6.0, 0.0], [6.0, 4.0], [0.0, 4.0]],
+    );
+    let bridged = united(&cut_courtyard(), &block([1.5, 0.0], [2.5, 4.0], 2.0, 4.0));
+    let regions = outline(&bridged);
+    assert_eq!(regions.len(), 1, "{regions:?}");
+    assert_ring(&regions[0].outer, &PLAN);
+    assert_eq!(regions[0].holes.len(), 2);
+    for hole in &regions[0].holes {
+        assert!((twice_area(hole) + 2.0).abs() <= 1e-9, "{hole:?}");
+    }
 }
 
 #[test]
