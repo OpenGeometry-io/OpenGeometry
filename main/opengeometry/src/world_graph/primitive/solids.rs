@@ -2,12 +2,12 @@ use super::kind::Primitive;
 use super::sizes::{
     check_arc, check_corner_radius, check_slot, parameter, required_size, wrong_body_type,
 };
-use crate::brep::{Accuracy, BrepEnvelope, Frame3, GeometryError, GROUND};
+use crate::brep::{Accuracy, BrepEnvelope, Frame3, GROUND};
 use crate::math::scale;
 use crate::primitives::{
     self, PolyhedronShape, PolysolidError, PolysolidJustify, PolysolidPath, ProfileEdge,
 };
-use crate::world_graph::error::{ErrorCode, GraphError};
+use crate::world_graph::error::GraphError;
 
 pub(super) fn build_solid(
     shape_id: String,
@@ -117,17 +117,7 @@ fn polyhedron_body(
 ) -> Result<(BrepEnvelope, Vec<String>), GraphError> {
     let brep = shape
         .solid(shape_id, accuracy)
-        .map_err(|error| match error {
-            GeometryError::InvalidGeometry(message)
-            | GeometryError::UnresolvedIntersection(message) => {
-                GraphError::code(ErrorCode::InvalidParameter, message)
-            }
-            GeometryError::Math(error) => GraphError::code(
-                ErrorCode::InvalidParameter,
-                format!("polyhedron points are out of range: {error:?}"),
-            ),
-            other => other.into(),
-        })?;
+        .map_err(GraphError::of_polyhedron)?;
     Ok((brep, Vec::new()))
 }
 

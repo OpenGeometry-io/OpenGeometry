@@ -13,6 +13,7 @@ use super::node::EditScope;
 use super::shape_store::Shape;
 use crate::brep::{Accuracy, BodyType, BrepEnvelope, Frame3, Similarity3, GROUND};
 use crate::math::Point3;
+use crate::primitives::{edit_polyhedron, EditReport, PolyhedronEdit};
 use serde::{Deserialize, Serialize};
 use sizes::wrong_body_type;
 use std::sync::Arc;
@@ -103,6 +104,25 @@ impl WorldGraph {
     ) -> Result<ChangeSet, GraphError> {
         self.try_rebuild_primitive(og_id, primitive, scope)
             .map_err(|error| error.in_context(ErrorContext::Rebuild))
+    }
+
+    pub fn edit_polyhedron(
+        &mut self,
+        og_id: &str,
+        edit: &PolyhedronEdit,
+        scope: EditScope,
+    ) -> Result<(ChangeSet, EditReport), GraphError> {
+        let shape = self.ensure_editable(og_id, scope)?;
+        let polyhedron = shape.polyhedron.as_deref().ok_or_else(|| {
+            GraphError::code(ErrorCode::InvalidOperand, "body has no polyhedron shape")
+        })?;
+        let (edited, report) = edit_polyhedron(polyhedron, edit, self.accuracy)
+            .map_err(|error| GraphError::of_polyhedron(error).in_context(ErrorContext::Rebuild))?;
+        if edited == *polyhedron {
+            return Ok((self.changes_since(self.revision)?, report));
+        }
+        let changes = self.rebuild_primitive(og_id, Primitive::Polyhedron(edited), scope)?;
+        Ok((changes, report))
     }
 
     fn try_rebuild_primitive(

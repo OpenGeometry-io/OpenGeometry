@@ -109,6 +109,20 @@ impl GraphError {
         }
     }
 
+    pub(super) fn of_polyhedron(error: GeometryError) -> Self {
+        match error {
+            GeometryError::InvalidGeometry(message)
+            | GeometryError::UnresolvedIntersection(message) => {
+                Self::code(ErrorCode::InvalidParameter, message)
+            }
+            GeometryError::Math(error) => Self::code(
+                ErrorCode::InvalidParameter,
+                format!("polyhedron points are out of range: {error:?}"),
+            ),
+            other => other.into(),
+        }
+    }
+
     pub fn error_code(&self) -> ErrorCode {
         match self {
             Self::Code { code, .. } => *code,
