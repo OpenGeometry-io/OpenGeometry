@@ -32,17 +32,25 @@ pub(crate) fn boolean_grid(
         ));
     }
     let mut grid: [Vec<f64>; 3] = std::array::from_fn(|i| vec![alo[i], ahi[i], blo[i], bhi[i]]);
+    let noise = merge_noise(&a, &b, accuracy);
     if !canonical_boxes {
         for input in [&a, &b] {
-            for vertex in &input.brep.topology.vertices {
-                let point = a.frame.local(vertex.position);
-                for axis in 0..3 {
-                    grid[axis].push(point[axis]);
-                }
+            let points = input
+                .brep
+                .topology
+                .vertices
+                .iter()
+                .map(|vertex| a.frame.local(vertex.position))
+                .collect::<Vec<_>>();
+            check_edges_follow_axes(input.brep, &points, noise)?;
+            for (axis, values) in grid.iter_mut().enumerate() {
+                let own = points.iter().map(|point| point[axis]);
+                merged_values(own.clone().collect(), noise, accuracy).ok_or_else(coverage)?;
+                values.extend(own);
             }
         }
     }
-    deduplicate_grid(&mut grid, &a, &b, accuracy)?;
+    let grid = deduplicate_grid(grid, noise, accuracy)?;
     let alo = snapped_point(&grid, alo);
     let ahi = snapped_point(&grid, ahi);
     let blo = snapped_point(&grid, blo);
@@ -85,39 +93,66 @@ pub(crate) fn boolean_grid(
     finish_grid_result(out, &a, &b, operation, contacts, coincident)
 }
 
-fn deduplicate_grid(
-    grid: &mut [Vec<f64>; 3],
-    a: &BoxInput<'_>,
-    b: &BoxInput<'_>,
-    accuracy: Accuracy,
-) -> Result<(), GeometryError> {
+fn merge_noise(a: &BoxInput<'_>, b: &BoxInput<'_>, accuracy: Accuracy) -> f64 {
     let magnitude = [a.frame.origin, b.frame.origin]
         .into_iter()
         .map(norm)
         .fold(0.0_f64, f64::max)
         .max(a.size.into_iter().fold(0.0_f64, f64::max))
         .max(b.size.into_iter().fold(0.0_f64, f64::max));
-    let noise = (256.0 * f64::EPSILON * magnitude).min(accuracy.intersection / 8.0);
-    for values in grid {
-        values.sort_by(f64::total_cmp);
-        let mut unique: Vec<f64> = Vec::new();
-        for &value in values.iter() {
-            if let Some(last) = unique.last() {
-                let gap = value - last;
-                if gap <= noise {
-                    continue;
-                }
-                if gap <= 4.0 * accuracy.geometric {
-                    return Err(GeometryError::UnresolvedIntersection(
-                        "cuboid arrangement contains sub-tolerance features".into(),
-                    ));
-                }
-            }
-            unique.push(value);
+    (256.0 * f64::EPSILON * magnitude).min(accuracy.intersection / 8.0)
+}
+
+fn check_edges_follow_axes(
+    brep: &BrepEnvelope,
+    points: &[Point3],
+    noise: f64,
+) -> Result<(), GeometryError> {
+    for halfedge in &brep.topology.halfedges {
+        let (from, to) = (points[halfedge.from as usize], points[halfedge.to as usize]);
+        if (0..3)
+            .filter(|&axis| (to[axis] - from[axis]).abs() > noise)
+            .count()
+            > 1
+        {
+            return Err(coverage());
         }
-        *values = unique;
     }
     Ok(())
+}
+
+fn deduplicate_grid(
+    grid: [Vec<f64>; 3],
+    noise: f64,
+    accuracy: Accuracy,
+) -> Result<[Vec<f64>; 3], GeometryError> {
+    let mut unique: [Vec<f64>; 3] = Default::default();
+    for (merged, values) in unique.iter_mut().zip(grid) {
+        *merged = merged_values(values, noise, accuracy).ok_or_else(|| {
+            GeometryError::UnresolvedIntersection(
+                "cuboid arrangement contains sub-tolerance features".into(),
+            )
+        })?;
+    }
+    Ok(unique)
+}
+
+fn merged_values(mut values: Vec<f64>, noise: f64, accuracy: Accuracy) -> Option<Vec<f64>> {
+    values.sort_by(f64::total_cmp);
+    let mut unique: Vec<f64> = Vec::new();
+    for value in values {
+        if let Some(last) = unique.last() {
+            let gap = value - last;
+            if gap <= noise {
+                continue;
+            }
+            if gap <= 4.0 * accuracy.geometric {
+                return None;
+            }
+        }
+        unique.push(value);
+    }
+    Some(unique)
 }
 
 fn snapped_point(grid: &[Vec<f64>; 3], p: Point3) -> Point3 {
