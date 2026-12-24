@@ -1,7 +1,7 @@
 mod boundary;
 mod cells;
 
-use crate::brep::{Accuracy, BrepEnvelope, GeometryError, Shell, SolidRegion};
+use crate::brep::{Accuracy, BrepEnvelope, Frame3, GeometryError, Shell, SolidRegion};
 use crate::math::{norm, Point3};
 use crate::operations::modifying::boolean::operands::{coverage, source, BoxInput};
 use crate::operations::modifying::boolean::types::{
@@ -35,19 +35,7 @@ pub(crate) fn boolean_grid(
     let noise = merge_noise(&a, &b, accuracy);
     if !canonical_boxes {
         for input in [&a, &b] {
-            let points = input
-                .brep
-                .topology
-                .vertices
-                .iter()
-                .map(|vertex| a.frame.local(vertex.position))
-                .collect::<Vec<_>>();
-            check_edges_follow_axes(input.brep, &points, noise)?;
-            for (axis, values) in grid.iter_mut().enumerate() {
-                let own = points.iter().map(|point| point[axis]);
-                merged_values(own.clone().collect(), noise, accuracy).ok_or_else(coverage)?;
-                values.extend(own);
-            }
+            add_vertex_coordinates(&mut grid, a.frame, input.brep, noise, accuracy)?;
         }
     }
     let grid = deduplicate_grid(grid, noise, accuracy)?;
@@ -101,6 +89,28 @@ fn merge_noise(a: &BoxInput<'_>, b: &BoxInput<'_>, accuracy: Accuracy) -> f64 {
         .max(a.size.into_iter().fold(0.0_f64, f64::max))
         .max(b.size.into_iter().fold(0.0_f64, f64::max));
     (256.0 * f64::EPSILON * magnitude).min(accuracy.intersection / 8.0)
+}
+
+fn add_vertex_coordinates(
+    grid: &mut [Vec<f64>; 3],
+    frame: Frame3,
+    brep: &BrepEnvelope,
+    noise: f64,
+    accuracy: Accuracy,
+) -> Result<(), GeometryError> {
+    let points = brep
+        .topology
+        .vertices
+        .iter()
+        .map(|vertex| frame.local(vertex.position))
+        .collect::<Vec<_>>();
+    check_edges_follow_axes(brep, &points, noise)?;
+    for (axis, values) in grid.iter_mut().enumerate() {
+        let own = points.iter().map(|point| point[axis]);
+        merged_values(own.clone().collect(), noise, accuracy).ok_or_else(coverage)?;
+        values.extend(own);
+    }
+    Ok(())
 }
 
 fn check_edges_follow_axes(
