@@ -10,6 +10,7 @@ mod cylinders_coaxial;
 mod cylinders_noncoaxial;
 mod generic;
 mod multi_tool_lineage;
+mod near_axis;
 mod planar_batch;
 mod planar_extrusions;
 mod planar_oblique;

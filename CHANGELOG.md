@@ -37,6 +37,13 @@ All notable changes to the `opengeometry` package are in this file. The format f
 - Rust crate: `Primitive::Polyhedron` holds a `PolyhedronShape` in place of `points` and `faces`.
   See "Unreleased" in [MIGRATION.md](./MIGRATION.md).
 
+### Fixed
+
+- A box cut of a flat-faced solid that was almost square to the box, such as a slab with one
+  corner 0.00005 mm off, threw `UnresolvedIntersection`. So did a cut of a square solid with two
+  of its own edges closer together than the tolerance. Both cuts now give a solid. A box that
+  only touches such a solid, or is flush with one of its faces, can still be refused.
+
 ## [3.1.0] - 2026-12-09
 
 3.1.0 adds face lineage for booleans, face receipts for extrusions and a model unit for STEP and
