@@ -37,6 +37,12 @@ All notable changes to the `opengeometry` package are in this file. The format f
 - Rust crate: `Primitive::Polyhedron` holds a `PolyhedronShape` in place of `points` and `faces`.
   See "Unreleased" in [MIGRATION.md](./MIGRATION.md).
 
+### Fixed
+
+- Subtracting boxes that touch along full faces, in a pair, a row or a 2 × 2 grid, from a prism
+  that is not a cuboid, or a box from a solid with a flat face split in two coplanar parts, no
+  longer fails with "layered planar cap has no source face".
+
 ## [3.1.0] - 2026-12-09
 
 3.1.0 adds face lineage for booleans, face receipts for extrusions and a model unit for STEP and

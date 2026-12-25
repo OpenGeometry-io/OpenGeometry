@@ -161,21 +161,13 @@ fn cap(
     };
     for region in regions {
         let sample = region_sample(region)?;
-        let mut selected = None;
-        for &(brep, role) in source_breps {
-            let sources = cap_sources(
-                brep,
-                base.point([sample.x, sample.z, level]),
-                frame.z,
-                role == FaceRole::Cut,
-                facets.accuracy.intersection,
-            )?;
-            if !sources.is_empty() {
-                selected = Some((sources, role));
-                break;
-            }
-        }
-        let (sources, role) = selected.ok_or_else(|| {
+        let (sources, role) = region_sources(
+            source_breps,
+            base.point([sample.x, sample.z, level]),
+            frame.z,
+            facets.accuracy.intersection,
+        )?
+        .ok_or_else(|| {
             GeometryError::InvalidTopology(format!(
                 "layered planar cap has no source face at level {level}"
             ))
@@ -256,11 +248,30 @@ fn region_sample(region: &RingRegion) -> Result<Pt2, GeometryError> {
     ))
 }
 
+fn region_sources(
+    source_breps: &[(&BrepEnvelope, FaceRole)],
+    point: Point3,
+    outward: Point3,
+    tolerance: f64,
+) -> Result<Option<(Vec<FaceSource>, FaceRole)>, GeometryError> {
+    for containment in [Some(true), None] {
+        for &(brep, role) in source_breps {
+            let cut = role == FaceRole::Cut;
+            let sources = cap_sources(brep, point, outward, cut, containment, tolerance)?;
+            if !sources.is_empty() {
+                return Ok(Some((sources, role)));
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn cap_sources(
     brep: &BrepEnvelope,
     point: Point3,
     outward: Point3,
     cut: bool,
+    containment: Option<bool>,
     tolerance: f64,
 ) -> Result<Vec<FaceSource>, GeometryError> {
     let mut sources = Vec::new();
@@ -282,7 +293,7 @@ fn cap_sources(
         if (cut && alignment > -1.0 + 1.0e-10) || (!cut && alignment < 1.0 - 1.0e-10) {
             continue;
         }
-        if face_contains_uv(brep, face, [local[0], local[1]])? == Some(true) {
+        if face_contains_uv(brep, face, [local[0], local[1]])? == containment {
             sources.push(brep_face_source(brep, face.id));
         }
     }
