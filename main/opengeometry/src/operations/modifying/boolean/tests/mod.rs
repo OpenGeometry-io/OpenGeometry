@@ -14,6 +14,7 @@ mod planar_batch;
 mod planar_extrusions;
 mod planar_oblique;
 mod planar_polyhedra;
+mod planar_touching_cuts;
 mod shell;
 mod shell_necks;
 mod sphere_cylinder;
