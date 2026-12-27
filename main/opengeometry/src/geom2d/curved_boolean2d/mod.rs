@@ -2,8 +2,9 @@ mod edge;
 
 pub(crate) use edge::{intersections, reversed_ring, CurveEdge2, CurveRegion2};
 
-use super::boolean2d::{KeyMap, PlanarBooleanOp, VertexWeld};
+use super::boolean2d::PlanarBooleanOp;
 use super::poly2d::Pt2;
+use super::shared_vertices::{KeyMap, VertexWeld};
 use crate::brep::GeometryError;
 use edge::{
     add, canonicalize_ring, compare_points, cross, distance, dot, intersections_into, p, scale,

@@ -1,4 +1,5 @@
 mod boolean2d;
+mod corner_crossings;
 mod curved_boolean2d;
 mod curved_boolean2d_slivers;
 mod curved_intersections;

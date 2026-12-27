@@ -2,6 +2,7 @@ mod boolean2d;
 mod curved_boolean2d;
 mod offset;
 mod poly2d;
+mod shared_vertices;
 #[cfg(test)]
 mod tests;
 pub(super) use boolean2d::{

@@ -43,6 +43,9 @@ All notable changes to the `opengeometry` package are in this file. The format f
   corner 0.00005 mm off, threw `UnresolvedIntersection`. So did a cut of a square solid with two
   of its own edges closer together than the tolerance. Both cuts now give a solid. A box that
   only touches such a solid, or is flush with one of its faces, can still be refused.
+- A union, intersection or subtraction of two flat shapes failed with an open boundary when an
+  edge of one passed within a few micrometres of a corner of the other. It now gives the regions,
+  or none when the shapes only touch.
 
 ## [3.1.0] - 2026-12-09
 
