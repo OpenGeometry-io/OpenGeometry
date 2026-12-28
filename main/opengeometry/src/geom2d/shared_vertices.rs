@@ -91,7 +91,13 @@ impl VertexWeld {
     }
 }
 
-pub(super) fn edge_cuts(edges: &[Edge2], eps: f64) -> Vec<Vec<(Pt2, f64)>> {
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Crossings {
+    OnEachEdge,
+    OnePoint,
+}
+
+pub(super) fn edge_cuts(edges: &[Edge2], eps: f64, crossings: Crossings) -> Vec<Vec<(Pt2, f64)>> {
     let boxes = edges.iter().map(|&edge| edge_box(edge)).collect::<Vec<_>>();
     let near = nearby_boxes(&boxes, crossing_margin(edges.iter().copied(), eps));
 
@@ -100,9 +106,12 @@ pub(super) fn edge_cuts(edges: &[Edge2], eps: f64) -> Vec<Vec<(Pt2, f64)>> {
         let mut cuts = Vec::new();
         for j in near.of(i) {
             let (fa, fb) = edges[j];
-            if let Some((point, t, _)) = segment_cross_t2(ea, eb, fa, fb, eps) {
-                cuts.push((point, t));
-            }
+            let crossing = if crossings == Crossings::OnePoint && j < i {
+                segment_cross_t2(fa, fb, ea, eb, eps).map(|(point, _, t)| (point, t))
+            } else {
+                segment_cross_t2(ea, eb, fa, fb, eps).map(|(point, t, _)| (point, t))
+            };
+            cuts.extend(crossing);
         }
         for v in near.of(i).flat_map(|j| [edges[j].0, edges[j].1]) {
             if let Some(cut) = point_on_edge_t(ea, eb, v, eps) {
@@ -139,7 +148,7 @@ pub(super) fn shared_vertex_edges(edges: &[Edge2], eps: f64, join: f64) -> Optio
     }
     let chains = edges
         .iter()
-        .zip(edge_cuts(edges, eps))
+        .zip(edge_cuts(edges, eps, Crossings::OnEachEdge))
         .map(|(&(a, b), cuts)| {
             std::iter::once(a)
                 .chain(cuts.into_iter().map(|(point, _)| point))

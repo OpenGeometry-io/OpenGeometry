@@ -46,6 +46,10 @@ All notable changes to the `opengeometry` package are in this file. The format f
 - A union, intersection or subtraction of two flat shapes failed with an open boundary when an
   edge of one passed within a few micrometres of a corner of the other. It now gives the regions,
   or none when the shapes only touch.
+- A union, intersection or subtraction of two flat shapes whose edges lie within the tolerance of
+  each other, while a corner is further apart, failed with an open boundary. When every corner was
+  further apart, the result could hold the shape twice. Both now give the regions once, such as
+  for a rectangle and a copy with one corner 0.0008 mm off in each direction.
 
 ## [3.1.0] - 2026-12-09
 

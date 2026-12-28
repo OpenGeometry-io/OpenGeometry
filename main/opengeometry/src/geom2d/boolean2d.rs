@@ -2,7 +2,9 @@ use super::poly2d::{
     cross2, dedupe_ring, dot2, edge_box, nearby_boxes, ring_inside2, signed_area2, winding_number2,
     Edge2, Pt2,
 };
-use super::shared_vertices::{edge_cuts, shared_vertex_edges, touching_rings, VertexWeld};
+use super::shared_vertices::{
+    edge_cuts, shared_vertex_edges, touching_rings, Crossings, VertexWeld,
+};
 use crate::brep::GeometryError;
 
 pub(crate) struct RingRegion {
@@ -144,18 +146,25 @@ fn winding_regions_by(
             }
         }
     }
-    let split = subdivided_edges(&edges, eps);
-    let result = trace_regions(&split, eps, &filled, |_, _| eps);
+    let result = regions_at_limit(&edges, eps, Crossings::OnEachEdge, eps, &filled);
     if !matches!(result, Err(RegionBooleanError::OpenBoundary)) {
         return result;
     }
 
-    let recovered = trace_regions(&split, eps, &filled, |middle, length| {
-        let scale = middle.x.abs().max(middle.z.abs()).max(length).max(1.0);
-        (32.0 * f64::EPSILON * scale).min(eps)
+    let every_edge = polys
+        .iter()
+        .flat_map(|poly| {
+            poly.iter()
+                .copied()
+                .zip(poly.iter().copied().cycle().skip(1))
+        })
+        .collect::<Vec<_>>();
+    let scale = every_edge.iter().fold(1.0_f64, |most, (point, _)| {
+        most.max(point.x.abs()).max(point.z.abs())
     });
-    match recovered {
-        Ok(regions) if !regions.is_empty() && regions_are_simple(&regions) => return Ok(regions),
+    let rounding = (32.0 * f64::EPSILON * scale).min(eps);
+    match regions_at_limit(&every_edge, rounding, Crossings::OnePoint, eps, &filled) {
+        Ok(regions) if regions_are_simple(&regions) => return Ok(regions),
         _ => {}
     }
 
@@ -166,6 +175,42 @@ fn winding_regions_by(
         .map_or(result, Ok)
 }
 
+fn regions_at_limit(
+    edges: &[Edge2],
+    limit: f64,
+    crossings: Crossings,
+    eps: f64,
+    filled: impl Fn(Pt2) -> bool,
+) -> Result<Vec<RingRegion>, RegionBooleanError> {
+    let split = subdivided_edges(edges, limit, crossings);
+    let boundary = welded_boundary(boundary_edges(&split, limit, filled), limit);
+    if has_doubled_edges(&boundary, limit) {
+        return Err(RegionBooleanError::OpenBoundary);
+    }
+    nested_regions(boundary_loops(&boundary, limit)?, eps)
+}
+
+fn has_doubled_edges(boundary: &WeldedBoundary, limit: f64) -> bool {
+    let boxes = boundary
+        .edges
+        .iter()
+        .map(|&edge| edge_box(edge))
+        .collect::<Vec<_>>();
+    let near = nearby_boxes(&boxes, limit);
+    boundary.edges.iter().enumerate().any(|(index, &(a, b))| {
+        let along = Pt2::new(b.x - a.x, b.z - a.z);
+        let middle = Pt2::new((a.x + b.x) / 2.0, (a.z + b.z) / 2.0);
+        near.of(index).any(|other| {
+            let (c, d) = boundary.edges[other];
+            other != index
+                && boundary.ends[index].1 != boundary.ends[other].0
+                && boundary.ends[other].1 != boundary.ends[index].0
+                && dot2(along, Pt2::new(d.x - c.x, d.z - c.z)) > 0.0
+                && distance_to_segment(middle, c, d) <= limit
+        })
+    })
+}
+
 fn shared_vertex_regions(
     edges: &[Edge2],
     eps: f64,
@@ -173,7 +218,7 @@ fn shared_vertex_regions(
     filled: impl Fn(Pt2) -> bool,
 ) -> Result<Vec<RingRegion>, RegionBooleanError> {
     let split = shared_vertex_edges(edges, eps, join).ok_or(RegionBooleanError::OpenBoundary)?;
-    let boundary = welded_boundary(boundary_edges(&split, eps, filled, |_, _| eps), eps);
+    let boundary = welded_boundary(boundary_edges(&split, eps, filled), eps);
     let loops = boundary_loops(&boundary, eps)?;
     nested_regions(
         loops.iter().flat_map(|ring| touching_rings(ring)).collect(),
@@ -194,22 +239,9 @@ pub(crate) fn regions_from_edges_by(
     eps: f64,
     filled: impl Fn(Pt2) -> bool,
 ) -> Result<Vec<RingRegion>, RegionBooleanError> {
-    trace_regions(&subdivided_edges(edges, eps), eps, filled, |_, _| eps)
-}
-
-fn trace_regions(
-    split: &[Edge2],
-    eps: f64,
-    filled: impl Fn(Pt2) -> bool,
-    coincidence_cutoff: impl Fn(Pt2, f64) -> f64,
-) -> Result<Vec<RingRegion>, RegionBooleanError> {
-    let boundary = welded_boundary(boundary_edges(split, eps, filled, coincidence_cutoff), eps);
-    if boundary.edges.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let raw_loops = boundary_loops(&boundary, eps)?;
-    nested_regions(raw_loops, eps)
+    let split = subdivided_edges(edges, eps, Crossings::OnEachEdge);
+    let boundary = welded_boundary(boundary_edges(&split, eps, filled), eps);
+    nested_regions(boundary_loops(&boundary, eps)?, eps)
 }
 
 pub(super) fn recovered_ring_is_simple(ring: &[Pt2]) -> bool {
@@ -256,9 +288,9 @@ pub(super) fn recovered_ring_is_simple(ring: &[Pt2]) -> bool {
     })
 }
 
-fn subdivided_edges(edges: &[Edge2], eps: f64) -> Vec<Edge2> {
+fn subdivided_edges(edges: &[Edge2], eps: f64, crossings: Crossings) -> Vec<Edge2> {
     let mut split: Vec<Edge2> = Vec::new();
-    for (&(ea, eb), cuts) in edges.iter().zip(edge_cuts(edges, eps)) {
+    for (&(ea, eb), cuts) in edges.iter().zip(edge_cuts(edges, eps, crossings)) {
         let mut previous = ea;
         for (point, _) in cuts {
             if (previous.x - point.x).hypot(previous.z - point.z) > eps
@@ -276,12 +308,7 @@ fn subdivided_edges(edges: &[Edge2], eps: f64) -> Vec<Edge2> {
     split
 }
 
-fn boundary_edges(
-    split: &[Edge2],
-    eps: f64,
-    filled: impl Fn(Pt2) -> bool,
-    coincidence_cutoff: impl Fn(Pt2, f64) -> f64,
-) -> Vec<Edge2> {
+fn boundary_edges(split: &[Edge2], eps: f64, filled: impl Fn(Pt2) -> bool) -> Vec<Edge2> {
     let mut boundary: Vec<Edge2> = Vec::new();
     let boxes = split.iter().map(|&edge| edge_box(edge)).collect::<Vec<_>>();
     let most = 1.0e-4;
@@ -301,7 +328,7 @@ fn boundary_edges(
         nearby.insert(nearby.partition_point(|&other| other < index), index);
         let nearby = nearby.iter().map(|&other| split[other]).collect::<Vec<_>>();
         let middle = Pt2::new(mx, mz);
-        let probe = probe_reach(middle, len, most, &nearby, coincidence_cutoff(middle, len));
+        let probe = probe_reach(middle, len, most, &nearby, eps);
         let left = filled(Pt2::new(mx + nx * probe, mz + nz * probe));
         let right = filled(Pt2::new(mx - nx * probe, mz - nz * probe));
         if left == right {

@@ -132,7 +132,7 @@ fn seeded_cuts_near_a_corner_give_the_exact_areas() {
         failures.is_empty(),
         "{} failures, first {:?}",
         failures.len(),
-        &failures[..failures.len().min(6)]
+        &failures[..failures.len().min(12)]
     );
 }
 
@@ -173,4 +173,195 @@ fn a_run_of_short_edges_is_never_joined_into_one_point() {
         wrong.len(),
         wrong[0]
     );
+}
+
+fn turned(ring: &[Pt2], turn: f64, mirrored: bool) -> Vec<Pt2> {
+    let (cos, sin) = (turn.cos(), turn.sin());
+    let side = if mirrored { -1.0 } else { 1.0 };
+    let mut moved = ring
+        .iter()
+        .map(|q| p(side * (q.x * cos - q.z * sin), q.x * sin + q.z * cos))
+        .collect::<Vec<_>>();
+    if mirrored {
+        moved.reverse();
+    }
+    moved
+}
+
+fn with_moved_edges(ring: &[Pt2], mut moved: impl FnMut() -> f64) -> Vec<Pt2> {
+    let lines = edges_of(ring)
+        .into_iter()
+        .map(|(a, b)| {
+            let (dx, dz) = (b.x - a.x, b.z - a.z);
+            let length = dx.hypot(dz);
+            let out = moved();
+            (
+                p(a.x + out * dz / length, a.z - out * dx / length),
+                p(dx / length, dz / length),
+            )
+        })
+        .collect::<Vec<_>>();
+    (0..lines.len())
+        .map(|index| {
+            let (from, along) = lines[(index + lines.len() - 1) % lines.len()];
+            let (onto, across) = lines[index];
+            let t = ((onto.x - from.x) * across.z - (onto.z - from.z) * across.x)
+                / (along.x * across.z - along.z * across.x);
+            p(from.x + t * along.x, from.z + t * along.z)
+        })
+        .collect()
+}
+
+fn assert_none(failures: &[String]) {
+    assert!(
+        failures.is_empty(),
+        "{} failures, first {:#?}",
+        failures.len(),
+        &failures[..failures.len().min(12)]
+    );
+}
+
+#[test]
+fn corners_apart_with_their_edges_within_the_limit_still_close() {
+    let base = rectangle(0.0, 0.0, 5.0, 6.0);
+    let mut failures = Vec::new();
+    for (row, column) in (0..=60).flat_map(|row| (0..=60).map(move |column| (row, column))) {
+        let (dx, dz) = (f64::from(row) * 2.5e-8, f64::from(column) * 2.5e-8);
+        for (dx, dz) in [(dx, dz), (-dx, dz), (dx, -dz), (-dx, -dz)] {
+            let other = rectangle(0.0, dz, 5.0 + dx, 6.0);
+            failures.extend(
+                corner_cut_failures(&base, &other)
+                    .into_iter()
+                    .map(|failure| format!("{dx:e} {dz:e}: {failure}")),
+            );
+        }
+    }
+    assert_none(&failures);
+}
+
+#[test]
+fn seeded_outlines_with_every_edge_near_its_own_give_the_exact_areas() {
+    let mut seeded = Seeded(0x9e37_79b9_7f4a_7c15);
+    let mut failures = Vec::new();
+    for index in 0..12_000 {
+        let count = seeded.between(3.0, 7.0) as usize;
+        let radius = seeded.between(1.0, 12.0);
+        let mut angles = Vec::new();
+        while angles.len() < count {
+            let angle = seeded.between(0.0, std::f64::consts::TAU);
+            if angles.iter().all(|other: &f64| {
+                let apart = (angle - other).abs();
+                apart.min(std::f64::consts::TAU - apart) > 0.15
+            }) {
+                angles.push(angle);
+            }
+        }
+        angles.sort_by(f64::total_cmp);
+        let middle = p(seeded.between(-20.0, 20.0), seeded.between(-20.0, 20.0));
+        let shape = angles
+            .iter()
+            .map(|angle| {
+                p(
+                    middle.x + radius * angle.cos(),
+                    middle.z + radius * angle.sin(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let reach = seeded.between(0.1e-6, 2.0e-6);
+        let other = with_moved_edges(&shape, || {
+            if seeded.between(0.0, 1.0) < 0.3 {
+                0.0
+            } else {
+                seeded.between(-reach, reach)
+            }
+        });
+        for mirrored in [false, true] {
+            let (first, second) = (turned(&shape, 0.0, mirrored), turned(&other, 0.0, mirrored));
+            for (a, b) in [(&first, &second), (&second, &first)] {
+                failures.extend(
+                    corner_cut_failures(a, b)
+                        .into_iter()
+                        .map(|failure| format!("{index} {count} corners {mirrored}: {failure}")),
+                );
+            }
+        }
+    }
+    assert_none(&failures);
+}
+
+#[test]
+fn three_outlines_one_after_the_other_give_the_exact_areas() {
+    let mut seeded = Seeded(0x9e37_79b9_7f4a_7c15);
+    let mut failures = Vec::new();
+    for index in 0..6_000 {
+        let boxes = [(); 3].map(|()| {
+            [(0.0, 1.0), (0.0, 1.5), (5.0, -1.0), (6.0, -1.5)].map(|(line, step)| {
+                let far = if seeded.between(0.0, 1.0) < 0.2 {
+                    step
+                } else {
+                    0.0
+                };
+                line + far + seeded.between(-1.5e-6, 1.5e-6)
+            })
+        });
+        let cuts = |low: usize| {
+            let mut cuts = boxes
+                .iter()
+                .flat_map(|sides| [sides[low], sides[low + 2]])
+                .collect::<Vec<_>>();
+            cuts.sort_by(f64::total_cmp);
+            cuts
+        };
+        let expected = |keep: fn(usize) -> bool| {
+            let (columns, rows) = (cuts(0), cuts(1));
+            columns
+                .windows(2)
+                .flat_map(|x| rows.windows(2).map(move |z| (x, z)))
+                .filter(|(x, z)| {
+                    let (x, z) = ((x[0] + x[1]) / 2.0, (z[0] + z[1]) / 2.0);
+                    keep(
+                        boxes
+                            .iter()
+                            .filter(|b| b[0] < x && x < b[2] && b[1] < z && z < b[3])
+                            .count(),
+                    )
+                })
+                .map(|(x, z)| (x[1] - x[0]) * (z[1] - z[0]))
+                .sum::<f64>()
+        };
+        let turn = if index % 3 == 0 {
+            0.0
+        } else {
+            seeded.between(0.0, std::f64::consts::TAU)
+        };
+        let rings = boxes.map(|b| turned(&rectangle(b[0], b[1], b[2], b[3]), turn, index % 2 == 1));
+        for (operation, expected) in [
+            (PlanarBooleanOp::Union, expected(|count| count > 0)),
+            (PlanarBooleanOp::Intersection, expected(|count| count == 3)),
+        ] {
+            let mut current = vec![rings[0].clone()];
+            for (step, ring) in rings[1..].iter().enumerate() {
+                match boolean_oriented_regions(&current, &[ring.clone()], operation, DEFAULT_EPS) {
+                    Err(error) => {
+                        failures.push(format!("{index} {step} {operation:?}: {error}"));
+                        current.clear();
+                        break;
+                    }
+                    Ok(next) => {
+                        current = next
+                            .into_iter()
+                            .flat_map(|region| std::iter::once(region.outer).chain(region.holes))
+                            .collect();
+                    }
+                }
+            }
+            let found = current.iter().map(|ring| signed_area2(ring)).sum::<f64>();
+            if !current.is_empty() && (found - expected).abs() > 2.0e-4 {
+                failures.push(format!(
+                    "{index} {operation:?}: area {found}, expected {expected}"
+                ));
+            }
+        }
+    }
+    assert_none(&failures);
 }
