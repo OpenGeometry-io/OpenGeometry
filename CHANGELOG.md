@@ -39,6 +39,9 @@ All notable changes to the `opengeometry` package are in this file. The format f
 
 ### Fixed
 
+- `offsetPolylineRegions` with a closed path 1 km or more from the origin no longer gives a
+  winding error for a small shape. The area of an outline with lines and arcs is measured from
+  its own first corner, not from the origin of the world.
 - A box cut of a flat-faced solid that was almost square to the box, such as a slab with one
   corner 0.00005 mm off, threw `UnresolvedIntersection`. So did a cut of a square solid with two
   of its own edges closer together than the tolerance. Both cuts now give a solid. A box that

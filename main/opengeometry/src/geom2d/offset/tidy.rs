@@ -1,22 +1,18 @@
-use crate::geom2d::curved_boolean2d::{reversed_ring, CurveEdge2};
+use crate::geom2d::curved_boolean2d::{reversed_ring, ring_area, CurveEdge2};
 use crate::geom2d::poly2d::Pt2;
 use std::f64::consts::PI;
 
 pub(crate) fn oriented_ring(ring: &[CurveEdge2], positive: bool) -> Vec<CurveEdge2> {
-    if (twice_area(ring) > 0.0) == positive {
+    if (ring_area(ring) > 0.0) == positive {
         ring.to_vec()
     } else {
         reversed_ring(ring)
     }
 }
 
-fn twice_area(ring: &[CurveEdge2]) -> f64 {
-    ring.iter().map(CurveEdge2::twice_area).sum()
-}
-
 pub(super) fn sliver(ring: &[CurveEdge2], eps: f64) -> bool {
     let perimeter: f64 = ring.iter().map(CurveEdge2::length).sum();
-    twice_area(ring).abs() < eps * perimeter
+    ring_area(ring).abs() < eps * perimeter * 0.5
 }
 
 pub(super) fn merged(ring: Vec<CurveEdge2>, eps: f64) -> Vec<CurveEdge2> {

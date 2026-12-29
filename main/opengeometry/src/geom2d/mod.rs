@@ -11,7 +11,8 @@ pub(super) use boolean2d::{
     boolean_oriented_regions, regions_from_edges_by, PlanarBooleanOp, RingRegion,
 };
 pub(super) use curved_boolean2d::{
-    boolean_curved_regions, intersections, reversed_ring, winding, CurveEdge2, CurveRegion2,
+    boolean_curved_regions, intersections, reversed_ring, ring_area, winding, CurveEdge2,
+    CurveRegion2,
 };
 pub(super) use offset::{
     inset_curved_region, inset_tolerance, offset_curved_ring_variable, offset_from, offset_path,

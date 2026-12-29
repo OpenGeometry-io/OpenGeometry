@@ -213,9 +213,10 @@ impl CurveEdge2 {
         }
     }
 
-    pub(crate) fn twice_area(&self) -> f64 {
-        let a = self.point(0.0);
-        let b = self.point(1.0);
+    fn twice_area_about(&self, origin: Pt2) -> f64 {
+        let from_origin = |point: Pt2| Pt2::new(point.x - origin.x, point.z - origin.z);
+        let a = from_origin(self.point(0.0));
+        let b = from_origin(self.point(1.0));
         match self {
             Self::Line { .. } => cross(a, b),
             Self::Arc {
@@ -223,9 +224,22 @@ impl CurveEdge2 {
                 radius,
                 sweep_angle,
                 ..
-            } => radius * radius * sweep_angle + center[0] * (b.z - a.z) - center[1] * (b.x - a.x),
+            } => {
+                let middle = from_origin(Pt2::new(center[0], center[1]));
+                radius * radius * sweep_angle + middle.x * (b.z - a.z) - middle.z * (b.x - a.x)
+            }
         }
     }
+}
+
+pub(crate) fn ring_area(ring: &[CurveEdge2]) -> f64 {
+    let Some(origin) = ring.first().map(|edge| edge.point(0.0)) else {
+        return 0.0;
+    };
+    ring.iter()
+        .map(|edge| edge.twice_area_about(origin))
+        .sum::<f64>()
+        * 0.5
 }
 
 pub(crate) struct Boxes {

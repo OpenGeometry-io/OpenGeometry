@@ -1,5 +1,5 @@
 mod boolean2d;
-mod corner_crossings;
+pub(in crate::geom2d) mod corner_crossings;
 mod curved_boolean2d;
 mod curved_boolean2d_slivers;
 mod curved_intersections;
@@ -10,7 +10,7 @@ mod repeated_outlines;
 use super::boolean2d::{
     boolean_oriented_regions, regions_from_edges_by, PlanarBooleanOp, RingRegion,
 };
-use super::curved_boolean2d::{CurveEdge2, CurveRegion2};
+use super::curved_boolean2d::{ring_area, CurveEdge2, CurveRegion2};
 use super::poly2d::{signed_area2, winding_number2, Edge2, Pt2};
 
 pub(super) const DEFAULT_EPS: f64 = 1.0e-6;
@@ -73,7 +73,7 @@ pub(super) fn area(regions: &[RingRegion]) -> f64 {
 }
 
 pub(super) fn curve_ring_area(ring: &[CurveEdge2]) -> f64 {
-    ring.iter().map(CurveEdge2::twice_area).sum::<f64>() * 0.5
+    ring_area(ring)
 }
 
 pub(super) fn curve_area(regions: &[CurveRegion2]) -> f64 {

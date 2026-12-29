@@ -1,6 +1,8 @@
 use crate::brep::GeometryError;
 use crate::geom2d::boolean2d::{ring_is_degenerate, PlanarBooleanOp};
-use crate::geom2d::curved_boolean2d::{boolean_curved_regions, CurveEdge2, CurveRegion2};
+use crate::geom2d::curved_boolean2d::{
+    boolean_curved_regions, ring_area, CurveEdge2, CurveRegion2,
+};
 use crate::geom2d::poly2d::distance_to_segment;
 use crate::geom2d::poly2d::{cross2, self_intersects2, signed_area2, Pt2};
 use std::f64::consts::PI;
@@ -295,9 +297,8 @@ fn middle(a: Pt2, b: Pt2) -> Pt2 {
 }
 
 fn thin(ring: &[CurveEdge2], eps: f64) -> bool {
-    let area = ring.iter().map(CurveEdge2::twice_area).sum::<f64>() * 0.5;
     let perimeter: f64 = ring.iter().map(CurveEdge2::length).sum();
-    area.abs() < eps * perimeter * 0.5
+    ring_area(ring).abs() < eps * perimeter * 0.5
 }
 
 fn length(a: Pt2, b: Pt2) -> f64 {

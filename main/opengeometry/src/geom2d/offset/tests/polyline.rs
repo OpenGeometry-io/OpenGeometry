@@ -2,6 +2,7 @@ use crate::geom2d::curved_boolean2d::{winding, CurveEdge2, CurveRegion2};
 use crate::geom2d::offset::{offset_path, offset_polyline_regions, OffsetError, OffsetOptions};
 use crate::geom2d::poly2d::distance_to_segment;
 use crate::geom2d::poly2d::Pt2;
+use crate::geom2d::tests::corner_crossings::Seeded;
 use crate::geom2d::tests::{curve_area, p, DEFAULT_EPS};
 
 const MITER_LIMIT: f64 = 4.0;
@@ -488,4 +489,97 @@ fn a_near_reversal_is_bevelled_and_leaves_no_far_vertex() {
             "{side}"
         );
     }
+}
+
+fn closed_band_failure(path: &[Pt2], width: f64) -> Option<String> {
+    let perimeter = (0..path.len())
+        .map(|index| {
+            let (a, b) = (path[index], path[(index + 1) % path.len()]);
+            (b.x - a.x).hypot(b.z - a.z)
+        })
+        .sum::<f64>();
+    match offset_polyline_regions(path, width, true, MITER_LIMIT, DEFAULT_EPS) {
+        Err(error) => Some(format!("{error:?}")),
+        Ok(regions) if regions.len() != 1 || regions[0].holes.len() != 1 => {
+            Some(format!("{} regions", regions.len()))
+        }
+        Ok(regions) => {
+            let origin = path[0];
+            let local = |edge: &CurveEdge2| {
+                let (a, b) = (edge.point(0.0), edge.point(1.0));
+                (a.x - origin.x) * (b.z - origin.z) - (b.x - origin.x) * (a.z - origin.z)
+            };
+            let area = -regions[0]
+                .outer
+                .iter()
+                .chain(&regions[0].holes[0])
+                .map(local)
+                .sum::<f64>()
+                / 2.0;
+            ((area - perimeter * width).abs() > DEFAULT_EPS * perimeter)
+                .then(|| format!("area {area}, expected {}", perimeter * width))
+        }
+    }
+}
+
+#[test]
+fn a_thin_closed_stroke_far_from_the_origin_gives_its_band() {
+    let path = [
+        [1000.0, 700.0],
+        [999.9944918985967, 700.0083463057056],
+        [999.9913620339571, 700.0062807676793],
+        [999.9934275719834, 700.0031509030398],
+        [999.9902977073438, 700.0010853650135],
+        [999.99236324537, 699.9979555003739],
+        [999.9944498217964, 699.9993325257248],
+        [999.9958268471472, 699.9972459492983],
+    ]
+    .map(|[x, z]| p(x, z));
+    assert_eq!(closed_band_failure(&path, 9.572_642_953_657_834e-6), None);
+}
+
+#[test]
+fn seeded_closed_strokes_give_the_same_band_at_every_distance_from_the_origin() {
+    let mut seeded = Seeded(0x9e37_79b9_7f4a_7c15);
+    let mut compared = 0;
+    let mut failures = Vec::new();
+    for index in 0..1_000 {
+        let size = 10.0_f64.powf(seeded.between(-2.0, 1.0));
+        let corners = seeded.between(4.0, 9.99).floor();
+        let turn = seeded.between(0.0, std::f64::consts::TAU);
+        let path = (0..corners as u32)
+            .map(|corner| {
+                let angle = turn + f64::from(corner) * std::f64::consts::TAU / corners;
+                let radius = size * seeded.between(0.7, 1.0);
+                p(radius * angle.cos(), radius * angle.sin())
+            })
+            .collect::<Vec<_>>();
+        let width = (size * 10.0_f64.powf(seeded.between(-4.0, -1.3))).max(9.0e-6);
+        let at_origin = closed_band_failure(&path, width);
+        if at_origin
+            .as_ref()
+            .is_some_and(|failure| failure.starts_with("Clip"))
+        {
+            continue;
+        }
+        compared += 1;
+        failures.extend(at_origin.map(|failure| format!("{index} at 0: {failure}")));
+        for away in [100.0, 1.0e3, 1.0e4] {
+            let moved = path
+                .iter()
+                .map(|q| p(q.x + away, q.z + 0.7 * away))
+                .collect::<Vec<_>>();
+            failures.extend(
+                closed_band_failure(&moved, width)
+                    .map(|failure| format!("{index} at {away}: {failure}")),
+            );
+        }
+    }
+    assert!(compared > 800, "{compared} compared");
+    assert!(
+        failures.is_empty(),
+        "{} wrong of {compared} paths, first {}",
+        failures.len(),
+        failures[0]
+    );
 }

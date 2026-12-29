@@ -4,10 +4,10 @@ use crate::geom2d::boolean2d::{
 };
 use crate::geom2d::poly2d::{signed_area2, winding_number2, Pt2};
 
-struct Seeded(u64);
+pub(crate) struct Seeded(pub(crate) u64);
 
 impl Seeded {
-    fn between(&mut self, low: f64, high: f64) -> f64 {
+    pub(crate) fn between(&mut self, low: f64, high: f64) -> f64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -143,7 +143,7 @@ fn a_run_of_short_edges_is_never_joined_into_one_point() {
     let quarter = std::f64::consts::FRAC_PI_2;
     let mut seeded = Seeded(0x9e37_79b9_7f4a_7c15);
     let mut wrong = Vec::new();
-    for index in 0..200 {
+    for index in 0..1_500 {
         let radius = 60.0 * seeded.between(1.2e-6, 12.0e-6) / quarter;
         let mut shape = (0..=60)
             .map(|step| {
