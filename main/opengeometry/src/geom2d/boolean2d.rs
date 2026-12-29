@@ -1,9 +1,11 @@
+use super::face_boundary::face_boundary;
+use super::near_corners::{freely_joined_corners, hole_belongs, joined_corners};
 use super::poly2d::{
-    cross2, dedupe_ring, dot2, edge_box, nearby_boxes, point_in_ring2, ring_inside2, signed_area2,
+    cross2, distance_to_segment, dot2, edge_box, nearby_boxes, probe_reach, signed_area2,
     winding_number2, Edge2, Pt2,
 };
 use super::shared_vertices::{
-    edge_cuts, shared_vertex_edges, touching_rings, Crossings, VertexWeld,
+    edge_cuts, shared_vertex_edges, touching_rings, welded_boundary, Crossings, WeldedBoundary,
 };
 use crate::brep::GeometryError;
 
@@ -25,12 +27,6 @@ pub(crate) enum RegionBooleanError {
     OrphanHole,
 }
 
-struct WeldedBoundary {
-    edges: Vec<Edge2>,
-    ends: Vec<(usize, usize)>,
-    vertices: Vec<Pt2>,
-}
-
 impl std::fmt::Display for RegionBooleanError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
@@ -49,35 +45,6 @@ impl From<RegionBooleanError> for GeometryError {
             RegionBooleanError::OrphanHole => error.to_string(),
         })
     }
-}
-
-pub(crate) fn probe_reach(mid: Pt2, len: f64, most: f64, sub_edges: &[Edge2], eps: f64) -> f64 {
-    let mut clearance = 2.0 * (len * 0.25).min(most);
-    for &(a, b) in sub_edges {
-        if a.x.min(b.x) - mid.x >= clearance
-            || mid.x - a.x.max(b.x) >= clearance
-            || a.z.min(b.z) - mid.z >= clearance
-            || mid.z - a.z.max(b.z) >= clearance
-        {
-            continue;
-        }
-        let distance = distance_to_segment(mid, a, b);
-        if distance > eps && distance < clearance {
-            clearance = distance;
-        }
-    }
-    clearance * 0.5
-}
-
-pub(super) fn distance_to_segment(point: Pt2, a: Pt2, b: Pt2) -> f64 {
-    let along = Pt2::new(b.x - a.x, b.z - a.z);
-    let length_squared = dot2(along, along);
-    let t = if length_squared > 0.0 {
-        (dot2(Pt2::new(point.x - a.x, point.z - a.z), along) / length_squared).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    (a.x + t * along.x - point.x).hypot(a.z + t * along.z - point.z)
 }
 
 pub(crate) fn ring_is_degenerate(ring: &[Pt2], eps: f64) -> bool {
@@ -207,7 +174,9 @@ fn regions_at_limit(
     let split = subdivided_edges(edges, limit, crossings);
     let boundary = match crossings {
         Crossings::OnEachEdge => welded_boundary(boundary_edges(&split, limit, filled), limit),
-        Crossings::OnePoint => face_boundary(&split, limit, filled)?,
+        Crossings::OnePoint => {
+            face_boundary(&split, limit, filled).ok_or(RegionBooleanError::OpenBoundary)?
+        }
     };
     if has_doubled_edges(&boundary, limit) {
         return Err(RegionBooleanError::OpenBoundary);
@@ -223,94 +192,6 @@ fn regions_at_limit(
         ),
         eps,
     )
-}
-
-fn joined_corners(rings: Vec<Vec<Pt2>>, eps: f64) -> Vec<Vec<Pt2>> {
-    rings.iter().map(|ring| dedupe_ring(ring, eps)).collect()
-}
-
-fn freely_joined_corners(mut rings: Vec<Vec<Pt2>>, eps: f64) -> Vec<Vec<Pt2>> {
-    let near = |a: Pt2, b: Pt2| (a.x - b.x).hypot(a.z - b.z) <= eps;
-    for index in 0..rings.len() {
-        let mut place = 1;
-        while place < rings[index].len() {
-            let ring = &rings[index];
-            let (from, corner) = (ring[place - 1], ring[place]);
-            let to = ring[(place + 1) % ring.len()];
-            if near(from, corner) && corner_is_free(&rings, [from, corner, to]) {
-                rings[index].remove(place);
-            } else {
-                place += 1;
-            }
-        }
-        if let [first, .., from, corner] = rings[index][..] {
-            if near(corner, first) && corner_is_free(&rings, [from, corner, first]) {
-                rings[index].pop();
-            }
-        }
-    }
-    rings
-}
-
-fn corner_is_free(rings: &[Vec<Pt2>], triangle: [Pt2; 3]) -> bool {
-    let [from, corner, to] = triangle;
-    let same = |a: Pt2, b: Pt2| a.x == b.x && a.z == b.z;
-    let turn = |a: Pt2, b: Pt2, q: Pt2| {
-        cross2(
-            Pt2::new(b.x - a.x, b.z - a.z),
-            Pt2::new(q.x - a.x, q.z - a.z),
-        )
-    };
-    let side = if turn(from, corner, to) < 0.0 {
-        -1.0
-    } else {
-        1.0
-    };
-    let low = triangle
-        .iter()
-        .fold((f64::INFINITY, f64::INFINITY), |low, q| {
-            (low.0.min(q.x), low.1.min(q.z))
-        });
-    let high = triangle
-        .iter()
-        .fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |high, q| {
-            (high.0.max(q.x), high.1.max(q.z))
-        });
-    let mut uses = 0;
-    for &q in rings.iter().flatten() {
-        if q.x < low.0 || q.x > high.0 || q.z < low.1 || q.z > high.1 {
-            continue;
-        }
-        if same(q, corner) {
-            uses += 1;
-            continue;
-        }
-        if !same(q, from)
-            && !same(q, to)
-            && [(from, corner), (corner, to), (to, from)]
-                .iter()
-                .all(|&(a, b)| side * turn(a, b, q) >= 0.0)
-        {
-            return false;
-        }
-    }
-    uses == 1
-}
-
-fn hole_belongs(hole: &[Pt2], outer: &[Pt2], eps: f64) -> bool {
-    let apart = hole
-        .iter()
-        .copied()
-        .filter(|q| !outer.iter().any(|other| other.x == q.x && other.z == q.z))
-        .collect::<Vec<_>>();
-    if apart.len() == hole.len() {
-        return ring_inside2(hole, outer, eps);
-    }
-    if apart.is_empty() {
-        let middle = Pt2::new((hole[0].x + hole[1].x) / 2.0, (hole[0].z + hole[1].z) / 2.0);
-        return point_in_ring2(middle, outer);
-    }
-    apart.iter().all(|&q| point_in_ring2(q, outer))
 }
 
 fn has_doubled_edges(boundary: &WeldedBoundary, limit: f64) -> bool {
@@ -457,125 +338,6 @@ fn boundary_edges(split: &[Edge2], eps: f64, filled: impl Fn(Pt2) -> bool) -> Ve
         }
     }
     boundary
-}
-
-fn face_boundary(
-    split: &[Edge2],
-    limit: f64,
-    filled: impl Fn(Pt2) -> bool,
-) -> Result<WeldedBoundary, RegionBooleanError> {
-    let WeldedBoundary {
-        ends: mut sides,
-        vertices,
-        ..
-    } = welded_boundary(split.to_vec(), limit);
-    let mut seen = std::collections::HashSet::new();
-    sides.retain(|&(from, to)| seen.insert((from.min(to), from.max(to))));
-    sides = sides
-        .into_iter()
-        .flat_map(|(from, to)| [(from, to), (to, from)])
-        .collect();
-
-    let mut around: Vec<Vec<usize>> = vec![Vec::new(); vertices.len()];
-    for (side, &(from, _)) in sides.iter().enumerate() {
-        around[from].push(side);
-    }
-    let mut next = vec![0; sides.len()];
-    for leaving in &mut around {
-        let direction = |side: usize| {
-            let (from, to) = (vertices[sides[side].0], vertices[sides[side].1]);
-            (to.z - from.z).atan2(to.x - from.x)
-        };
-        leaving.sort_by(|&first, &second| direction(first).total_cmp(&direction(second)));
-        for (place, &side) in leaving.iter().enumerate() {
-            next[side ^ 1] = leaving[(place + leaving.len() - 1) % leaving.len()];
-        }
-    }
-
-    let edges = sides
-        .iter()
-        .map(|&(from, to)| (vertices[from], vertices[to]))
-        .collect::<Vec<_>>();
-    let whole = edges.iter().copied().step_by(2).collect::<Vec<_>>();
-    let boxes = whole.iter().map(|&edge| edge_box(edge)).collect::<Vec<_>>();
-    let most = 1.0e-4;
-    let near = nearby_boxes(&boxes, 4.0 * most);
-    let reaches = whole
-        .iter()
-        .enumerate()
-        .map(|(index, &(a, b))| {
-            let middle = Pt2::new((a.x + b.x) / 2.0, (a.z + b.z) / 2.0);
-            let nearby = near.of(index).map(|other| whole[other]).collect::<Vec<_>>();
-            let length = (b.x - a.x).hypot(b.z - a.z);
-            probe_reach(middle, length, most, &nearby, 0.0)
-        })
-        .collect::<Vec<_>>();
-
-    let beside = |side: usize| {
-        let ((a, b), reach) = (edges[side], reaches[side / 2]);
-        let share = reach / (b.x - a.x).hypot(b.z - a.z);
-        filled(Pt2::new(
-            (a.x + b.x) / 2.0 - (b.z - a.z) * share,
-            (a.z + b.z) / 2.0 + (b.x - a.x) * share,
-        ))
-    };
-    let mut inside: Vec<Option<bool>> = vec![None; sides.len()];
-    for start in 0..sides.len() {
-        if inside[start].is_some() {
-            continue;
-        }
-        let mut face = vec![start];
-        let mut side = next[start];
-        while side != start {
-            face.push(side);
-            side = next[side];
-        }
-        let widest = face.iter().copied().fold(start, |best, side| {
-            if reaches[side / 2] > reaches[best / 2] {
-                side
-            } else {
-                best
-            }
-        });
-        let kept = beside(widest);
-        if face
-            .iter()
-            .any(|&side| reaches[side / 2] > limit && beside(side) != kept)
-        {
-            return Err(RegionBooleanError::OpenBoundary);
-        }
-        for side in face {
-            inside[side] = Some(kept);
-        }
-    }
-
-    let kept = (0..sides.len())
-        .filter(|&side| inside[side] == Some(true) && inside[side ^ 1] == Some(false))
-        .collect::<Vec<_>>();
-    Ok(WeldedBoundary {
-        edges: kept.iter().map(|&side| edges[side]).collect(),
-        ends: kept.iter().map(|&side| sides[side]).collect(),
-        vertices,
-    })
-}
-
-fn welded_boundary(mut edges: Vec<Edge2>, eps: f64) -> WeldedBoundary {
-    let mut weld = VertexWeld::new(eps.max(f64::EPSILON));
-    let mut seen: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
-    let mut ends: Vec<(usize, usize)> = Vec::new();
-    edges.retain(|&(a, b)| {
-        let key = (weld.weld(a), weld.weld(b));
-        let fresh = key.0 != key.1 && seen.insert(key);
-        if fresh {
-            ends.push(key);
-        }
-        fresh
-    });
-    WeldedBoundary {
-        edges,
-        ends,
-        vertices: weld.into_vertices(),
-    }
 }
 
 fn boundary_loops(welded: &WeldedBoundary, eps: f64) -> Result<Vec<Vec<Pt2>>, RegionBooleanError> {

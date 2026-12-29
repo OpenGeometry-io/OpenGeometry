@@ -1,6 +1,6 @@
-use crate::geom2d::boolean2d::distance_to_segment;
 use crate::geom2d::curved_boolean2d::{winding, CurveEdge2, CurveRegion2};
 use crate::geom2d::offset::{offset_path, offset_polyline_regions, OffsetError, OffsetOptions};
+use crate::geom2d::poly2d::distance_to_segment;
 use crate::geom2d::poly2d::Pt2;
 use crate::geom2d::tests::{curve_area, p, DEFAULT_EPS};
 

@@ -215,3 +215,28 @@ pub(super) fn shared_vertex_edges(edges: &[Edge2], eps: f64, join: f64) -> Optio
             .collect()
     })
 }
+
+pub(super) struct WeldedBoundary {
+    pub(super) edges: Vec<Edge2>,
+    pub(super) ends: Vec<(usize, usize)>,
+    pub(super) vertices: Vec<Pt2>,
+}
+
+pub(super) fn welded_boundary(mut edges: Vec<Edge2>, eps: f64) -> WeldedBoundary {
+    let mut weld = VertexWeld::new(eps.max(f64::EPSILON));
+    let mut seen: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
+    let mut ends: Vec<(usize, usize)> = Vec::new();
+    edges.retain(|&(a, b)| {
+        let key = (weld.weld(a), weld.weld(b));
+        let fresh = key.0 != key.1 && seen.insert(key);
+        if fresh {
+            ends.push(key);
+        }
+        fresh
+    });
+    WeldedBoundary {
+        edges,
+        ends,
+        vertices: weld.into_vertices(),
+    }
+}

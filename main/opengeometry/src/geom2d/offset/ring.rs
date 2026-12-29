@@ -1,6 +1,7 @@
 use crate::brep::GeometryError;
-use crate::geom2d::boolean2d::{distance_to_segment, ring_is_degenerate, PlanarBooleanOp};
+use crate::geom2d::boolean2d::{ring_is_degenerate, PlanarBooleanOp};
 use crate::geom2d::curved_boolean2d::{boolean_curved_regions, CurveEdge2, CurveRegion2};
+use crate::geom2d::poly2d::distance_to_segment;
 use crate::geom2d::poly2d::{cross2, self_intersects2, signed_area2, Pt2};
 use std::f64::consts::PI;
 

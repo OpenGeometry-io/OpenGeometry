@@ -1,4 +1,4 @@
-use crate::geom2d::boolean2d::distance_to_segment;
+use crate::geom2d::poly2d::distance_to_segment;
 use crate::geom2d::poly2d::Pt2;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;

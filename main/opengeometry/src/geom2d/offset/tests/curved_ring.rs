@@ -1,9 +1,9 @@
 use super::polyline::filled;
-use crate::geom2d::boolean2d::distance_to_segment;
 use crate::geom2d::curved_boolean2d::{CurveEdge2, CurveRegion2};
 use crate::geom2d::offset::{
     inset_curved_region, inset_tolerance, offset_curved_ring_variable, OffsetError,
 };
+use crate::geom2d::poly2d::distance_to_segment;
 use crate::geom2d::poly2d::Pt2;
 use crate::geom2d::tests::{curve_ring_area, p, DEFAULT_EPS};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};

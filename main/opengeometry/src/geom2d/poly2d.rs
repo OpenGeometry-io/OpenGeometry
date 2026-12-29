@@ -278,3 +278,32 @@ pub(crate) fn crossing_margin(edges: impl Iterator<Item = Edge2>, eps: f64) -> f
         f64::INFINITY
     }
 }
+
+pub(crate) fn probe_reach(mid: Pt2, len: f64, most: f64, sub_edges: &[Edge2], eps: f64) -> f64 {
+    let mut clearance = 2.0 * (len * 0.25).min(most);
+    for &(a, b) in sub_edges {
+        if a.x.min(b.x) - mid.x >= clearance
+            || mid.x - a.x.max(b.x) >= clearance
+            || a.z.min(b.z) - mid.z >= clearance
+            || mid.z - a.z.max(b.z) >= clearance
+        {
+            continue;
+        }
+        let distance = distance_to_segment(mid, a, b);
+        if distance > eps && distance < clearance {
+            clearance = distance;
+        }
+    }
+    clearance * 0.5
+}
+
+pub(super) fn distance_to_segment(point: Pt2, a: Pt2, b: Pt2) -> f64 {
+    let along = Pt2::new(b.x - a.x, b.z - a.z);
+    let length_squared = dot2(along, along);
+    let t = if length_squared > 0.0 {
+        (dot2(Pt2::new(point.x - a.x, point.z - a.z), along) / length_squared).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (a.x + t * along.x - point.x).hypot(a.z + t * along.z - point.z)
+}

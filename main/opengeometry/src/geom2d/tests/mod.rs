@@ -5,6 +5,7 @@ mod curved_boolean2d_slivers;
 mod curved_intersections;
 mod curved_winding;
 mod region_probe;
+mod repeated_outlines;
 
 use super::boolean2d::{
     boolean_oriented_regions, regions_from_edges_by, PlanarBooleanOp, RingRegion,
