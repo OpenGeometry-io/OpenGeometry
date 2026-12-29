@@ -13,6 +13,7 @@ mod multi_tool_lineage;
 mod near_axis;
 mod planar_batch;
 mod planar_extrusions;
+mod planar_near_planes;
 mod planar_oblique;
 mod planar_polyhedra;
 mod shell;
