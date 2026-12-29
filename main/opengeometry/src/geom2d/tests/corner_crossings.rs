@@ -1,6 +1,8 @@
 use super::{area, edges_of, p, rectangle, regions, DEFAULT_EPS};
-use crate::geom2d::boolean2d::{boolean_oriented_regions, PlanarBooleanOp, RingRegion};
-use crate::geom2d::poly2d::{signed_area2, Pt2};
+use crate::geom2d::boolean2d::{
+    boolean_oriented_regions, regions_from_edges_by, PlanarBooleanOp, RingRegion,
+};
+use crate::geom2d::poly2d::{signed_area2, winding_number2, Pt2};
 
 struct Seeded(u64);
 
@@ -394,6 +396,97 @@ fn ragged_outline(seeded: &mut Seeded, count: usize, low: f64, high: f64) -> Vec
             p(reach * angle.cos(), reach * angle.sin())
         })
         .collect()
+}
+
+fn with_near_corners_joined(rings: &[Vec<Pt2>], reach: f64) -> Vec<Vec<Pt2>> {
+    let mut corners: Vec<Pt2> = Vec::new();
+    let mut joined = |point: Pt2| {
+        let near = |other: &&Pt2| (other.x - point.x).hypot(other.z - point.z) <= reach;
+        corners.iter().find(near).copied().unwrap_or_else(|| {
+            corners.push(point);
+            point
+        })
+    };
+    rings
+        .iter()
+        .map(|ring| ring.iter().map(|&point| joined(point)).collect())
+        .collect()
+}
+
+fn outline_failure(a: &[Pt2], b: &[Pt2], eps: f64, join: f64) -> Option<String> {
+    let expected = signed_area2(a) + signed_area2(b) - convex_overlap(a, b);
+    let rings = with_near_corners_joined(&[a.to_vec(), b.to_vec()], join);
+    let edges = rings
+        .iter()
+        .flat_map(|ring| edges_of(ring))
+        .collect::<Vec<_>>();
+    let tolerance = 2.0 * (eps + join) * (perimeter(a) + perimeter(b));
+    match regions_from_edges_by(&edges, eps, |point| {
+        rings.iter().any(|ring| winding_number2(point, ring) != 0)
+    }) {
+        Err(error) => Some(error.to_string()),
+        Ok(found) => {
+            let found = area(&found);
+            ((found - expected).abs() > tolerance)
+                .then(|| format!("area {found}, expected {expected}"))
+        }
+    }
+}
+
+#[test]
+fn an_edge_soup_with_corners_apart_and_edges_within_the_limit_still_closes() {
+    let base = rectangle(0.0, 0.0, 5.0, 6.0);
+    let mut failures = Vec::new();
+    for (eps, join) in [(1.0e-9, 0.0), (1.0e-9, 1.0e-8), (1.0e-6, 0.0)] {
+        for (row, column) in (0..=40).flat_map(|row| (0..=40).map(move |column| (row, column))) {
+            let (dx, dz) = (f64::from(row) * eps / 25.0, f64::from(column) * eps / 25.0);
+            for (dx, dz) in [(dx, dz), (-dx, dz), (dx, -dz), (-dx, -dz)] {
+                let other = rectangle(0.0, dz, 5.0 + dx, 6.0);
+                failures.extend(
+                    outline_failure(&base, &other, eps, join)
+                        .map(|failure| format!("{eps:e} {join:e} {dx:e} {dz:e}: {failure}")),
+                );
+            }
+        }
+    }
+    let other = rectangle(-1.6786e-9, 0.0, 5.0, 6.000_000_009_867_6);
+    failures.extend(outline_failure(&base, &other, 1.0e-9, 1.0e-8));
+    assert_none(&failures);
+}
+
+#[test]
+fn seeded_edge_soups_with_every_edge_near_its_own_give_the_exact_areas() {
+    let mut seeded = Seeded(0x9e37_79b9_7f4a_7c15);
+    let mut failures = Vec::new();
+    for index in 0..24_000 {
+        let shape = match index % 3 {
+            0 => turned(
+                &rectangle(0.0, 0.0, 5.0, 6.0),
+                seeded.between(0.0, 6.0),
+                false,
+            ),
+            1 => {
+                let count = seeded.between(4.0, 7.0) as usize;
+                ragged_outline(&mut seeded, count, 6.0, 6.0 + 1.0e-9)
+            }
+            _ => sharp_triangle(&mut seeded),
+        };
+        let reach = 10.0_f64.powf(seeded.between(-10.0, -6.0));
+        let other = with_moved_edges(&shape, || {
+            if seeded.between(0.0, 1.0) < 0.3 {
+                0.0
+            } else {
+                seeded.between(-reach, reach)
+            }
+        });
+        for join in [0.0, 1.0e-8] {
+            failures.extend(
+                outline_failure(&shape, &other, 1.0e-9, join)
+                    .map(|failure| format!("{index} {reach:e} {join:e}: {failure}")),
+            );
+        }
+    }
+    assert_none(&failures);
 }
 
 fn rings_of(found: Vec<RingRegion>) -> Vec<Vec<Pt2>> {

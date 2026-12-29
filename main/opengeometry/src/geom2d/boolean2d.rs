@@ -146,21 +146,43 @@ fn winding_regions_by(
             }
         }
     }
-    let result = regions_at_limit(&edges, eps, Crossings::OnEachEdge, eps, &filled);
+    let every_edge = || {
+        polys
+            .iter()
+            .flat_map(|poly| {
+                poly.iter()
+                    .copied()
+                    .zip(poly.iter().copied().cycle().skip(1))
+            })
+            .collect()
+    };
+    recovered_regions(&edges, every_edge, eps, filled)
+}
+
+pub(crate) fn regions_from_edges_by(
+    edges: &[Edge2],
+    eps: f64,
+    filled: impl Fn(Pt2) -> bool,
+) -> Result<Vec<RingRegion>, RegionBooleanError> {
+    recovered_regions(edges, || edges.to_vec(), eps, filled)
+}
+
+fn recovered_regions(
+    edges: &[Edge2],
+    every_edge: impl FnOnce() -> Vec<Edge2>,
+    eps: f64,
+    filled: impl Fn(Pt2) -> bool,
+) -> Result<Vec<RingRegion>, RegionBooleanError> {
+    let result = regions_at_limit(edges, eps, Crossings::OnEachEdge, eps, &filled);
     if !matches!(result, Err(RegionBooleanError::OpenBoundary)) {
         return result;
     }
 
-    let every_edge = polys
-        .iter()
-        .flat_map(|poly| {
-            poly.iter()
-                .copied()
-                .zip(poly.iter().copied().cycle().skip(1))
-        })
-        .collect::<Vec<_>>();
-    let scale = every_edge.iter().fold(1.0_f64, |most, (point, _)| {
-        most.max(point.x.abs()).max(point.z.abs())
+    let every_edge = every_edge();
+    let scale = every_edge.iter().fold(1.0_f64, |most, (from, to)| {
+        [from.x, from.z, to.x, to.z]
+            .iter()
+            .fold(most, |most, value| most.max(value.abs()))
     });
     let rounding = (32.0 * f64::EPSILON * scale).min(eps);
     match regions_at_limit(&every_edge, rounding, Crossings::OnePoint, eps, &filled) {
@@ -170,7 +192,7 @@ fn winding_regions_by(
 
     [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
         .into_iter()
-        .filter_map(|reach| shared_vertex_regions(&edges, eps, reach * eps, &filled).ok())
+        .filter_map(|reach| shared_vertex_regions(edges, eps, reach * eps, &filled).ok())
         .find(|regions| regions_are_simple(regions))
         .map_or(result, Ok)
 }
@@ -242,16 +264,6 @@ fn regions_are_simple(regions: &[RingRegion]) -> bool {
             .chain(&region.holes)
             .all(|ring| recovered_ring_is_simple(ring))
     })
-}
-
-pub(crate) fn regions_from_edges_by(
-    edges: &[Edge2],
-    eps: f64,
-    filled: impl Fn(Pt2) -> bool,
-) -> Result<Vec<RingRegion>, RegionBooleanError> {
-    let split = subdivided_edges(edges, eps, Crossings::OnEachEdge);
-    let boundary = welded_boundary(boundary_edges(&split, eps, filled), eps);
-    nested_regions(boundary_loops(&boundary, eps)?, eps)
 }
 
 pub(super) fn recovered_ring_is_simple(ring: &[Pt2]) -> bool {

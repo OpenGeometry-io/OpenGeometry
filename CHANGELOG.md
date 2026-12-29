@@ -53,6 +53,10 @@ All notable changes to the `opengeometry` package are in this file. The format f
 - A thin rest of one flat operation, a few thousandths of a millimetre wide, could fail with an
   open boundary in the next operation, such as when `A` minus `B` was joined with `B` again. It
   now gives the regions.
+- `planOutline` and `polyhedronPlanOutline` failed with an open boundary for a solid with two
+  parts over each other whose edges lie within the tolerance in plan, while a corner is further
+  apart. They now give the outline. The sections of `sectionAtHeight` and of a cut between solids
+  with flat faces use the same repair.
 
 ## [3.1.0] - 2026-12-09
 
