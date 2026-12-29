@@ -14,8 +14,8 @@ use crate::query::{Classifier, PointClassification};
 use keep::{cutter_frame, open_boundary_gap, piece_role, turns_cutter, Keeper};
 use merge::merged_coplanar;
 use sections::{
-    local_ring, planar_faces, planar_section_loops, ring_vertex_candidates, split_planar_ring,
-    PlanarFace, PlanarFacet, PlaneSide,
+    faces_in_one_plane, local_ring, planar_faces, planar_section_loops, ring_vertex_candidates,
+    split_planar_ring, PlanarFace, PlanarFacet, PlaneSide,
 };
 
 pub(crate) fn boolean_planar_polyhedra(
@@ -44,17 +44,13 @@ fn planar_polyhedra(
     check_not_nested(host, cutter)?;
     let keeper = Keeper::new(operation);
     let [in_host, in_cutter] = [host, cutter].map(Classifier::new);
+    let mut in_one_plane = faces_in_one_plane(&host_faces, &cutter_faces, one_point(accuracy));
     let mut pieces = Vec::new();
     for face in &host_faces {
         let base = face_rings(face);
-        let sections = [keeper.host_side()]
-            .map(|side| planar_section_loops(&cutter_faces, face, side, one_point(accuracy)));
-        let across = planar_section_loops(
-            &cutter_faces,
-            face,
-            keeper.host_side().other(),
-            one_point(accuracy),
-        );
+        let section = |side| planar_section_loops(&cutter_faces, face, side, &in_one_plane);
+        let sections = [section(keeper.host_side())];
+        let across = section(keeper.host_side().other());
         let regions = kept_regions(&base, &sections, accuracy, |point, [inside]| {
             if inside {
                 let position = face.frame.point([point.x, point.z, 0.0]);
@@ -67,10 +63,11 @@ fn planar_polyhedra(
             pieces.push(host_piece(host, face, &region, role));
         }
     }
+    in_one_plane.iter_mut().for_each(|pair| pair.reverse());
     for face in &cutter_faces {
         let base = face_rings(face);
         let sections = [PlaneSide::Below, PlaneSide::Above]
-            .map(|side| planar_section_loops(&host_faces, face, side, one_point(accuracy)));
+            .map(|side| planar_section_loops(&host_faces, face, side, &in_one_plane));
         let regions = kept_regions(&base, &sections, accuracy, |point, sides| {
             if sides == [true; 2] {
                 let position = face.frame.point([point.x, point.z, 0.0]);

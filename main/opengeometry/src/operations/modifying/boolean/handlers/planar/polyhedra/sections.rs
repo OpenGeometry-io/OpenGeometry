@@ -2,7 +2,8 @@ use crate::brep::{FaceProvenance, Frame3};
 use crate::geom2d::{nearby_boxes, Nearby};
 use crate::math::{dot, norm, scale, sub, Point3};
 pub(super) use crate::query::{
-    local_ring, outline_on_plane, planar_faces, planar_section_loops, PlanarFace, PlaneSide,
+    faces_in_one_plane, local_ring, outline_on_plane, planar_faces, planar_section_loops,
+    PlanarFace, PlaneSide,
 };
 
 pub(super) struct PlanarFacet {

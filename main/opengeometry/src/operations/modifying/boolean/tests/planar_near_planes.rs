@@ -8,7 +8,7 @@ const GAPS: [f64; 15] = [
     0.0, 2e-11, 5e-10, 1e-9, 1.5e-9, 2.2e-9, 2.5e-9, 2.8e-9, 5e-9, 9e-9, 1.1e-8, 2e-8, 5e-8, 1e-7,
     1e-6,
 ];
-const VOLUME_LIMIT: f64 = 1e-7;
+const VOLUME_LIMIT_PER_END_WIDTH: f64 = 1e-7;
 
 fn sloped_host([start, end]: [f64; 2]) -> BrepEnvelope {
     let mut profile = vec![[0.0, 0.0], [4.0, 0.0], [4.0, end]];
@@ -31,7 +31,7 @@ fn sloped_host([start, end]: [f64; 2]) -> BrepEnvelope {
     .unwrap()
 }
 
-fn leaning_box(end: f64, lean: f64, length: f64) -> BrepEnvelope {
+fn leaning_box(end: f64, lean: f64, flare: f64, length: f64) -> BrepEnvelope {
     primitives::linear_extrusion(
         "box".into(),
         Frame3 {
@@ -40,7 +40,12 @@ fn leaning_box(end: f64, lean: f64, length: f64) -> BrepEnvelope {
             y: [0.0, 1.0, 0.0],
             z: [lean.sin(), 0.0, lean.cos()],
         },
-        vec![[1.0, 3.0], [2.0, 3.0], [2.0, end], [1.0, end]],
+        vec![
+            [1.0, 3.0],
+            [2.0, 3.0],
+            [2.0 + flare * (end - 3.0), end],
+            [1.0, end],
+        ],
         Vec::new(),
         length,
         Accuracy::STANDARD,
@@ -48,19 +53,24 @@ fn leaning_box(end: f64, lean: f64, length: f64) -> BrepEnvelope {
     .unwrap()
 }
 
-fn check_near_ends(heights: [f64; 2], lean: f64) {
+fn check_near_ends(heights: [f64; 2], lean: f64, flare: f64) {
     let host = &sloped_host(heights);
     let length = heights[0].max(heights[1]) + 7.0;
     let mut failures = Vec::new();
     let host_volume = volume(host).abs();
     for gap in GAPS {
         for end in [4.0 - gap, 4.0 + gap] {
-            let tool = &leaning_box(end, lean, length);
-            let tool_volume = length * (end - 3.0);
-            let reach = end.min(4.0);
+            let tool = &leaning_box(end, lean, flare, length);
+            let depth = end - 3.0;
+            let volume_limit = VOLUME_LIMIT_PER_END_WIDTH * (1.0 + flare * depth);
+            let tool_volume = length * (depth + flare * depth * depth / 2.0);
+            let reach = end.min(4.0) - 3.0;
             let slope = (heights[1] - heights[0]) / 4.0;
-            let shared =
-                (heights[0] * (reach - 3.0) + slope * (reach * reach - 9.0) / 2.0) / lean.cos();
+            let height = heights[0] + 3.0 * slope;
+            let shared = (height * reach
+                + (slope + height * flare) * reach * reach / 2.0
+                + slope * flare * reach * reach * reach / 3.0)
+                / lean.cos();
             for (name, first, second, operation, expected) in [
                 (
                     "host - box",
@@ -88,7 +98,7 @@ fn check_near_ends(heights: [f64; 2], lean: f64) {
                 let outcome = boolean_brep(first, second, operation, "result".into())
                     .and_then(|result| result.brep.validate().map(|_| volume(&result.brep).abs()));
                 let failure = match outcome {
-                    Ok(found) if (found - expected).abs() <= VOLUME_LIMIT => continue,
+                    Ok(found) if (found - expected).abs() <= volume_limit => continue,
                     Ok(found) => format!("{found} is not {expected}"),
                     Err(error) => format!("{error:?}"),
                 };
@@ -101,21 +111,30 @@ fn check_near_ends(heights: [f64; 2], lean: f64) {
 
 #[test]
 fn a_wedge_combines_with_a_box_whose_end_nearly_meets_its_end() {
-    check_near_ends([0.0, 2.0], 0.0);
+    check_near_ends([0.0, 2.0], 0.0, 0.0);
 }
 
 #[test]
-#[ignore = "end faces 0.8 to 2.5 nm apart beside a steep face still leave an open boundary"]
 fn a_steep_wedge_combines_with_a_box_whose_end_nearly_meets_its_end() {
-    check_near_ends([0.0, 12.0], 0.0);
+    check_near_ends([0.0, 12.0], 0.0, 0.0);
 }
 
 #[test]
 fn a_solid_that_falls_to_its_end_combines_with_a_box_whose_end_nearly_meets_it() {
-    check_near_ends([3.0, 1.0], 0.0);
+    check_near_ends([3.0, 1.0], 0.0, 0.0);
 }
 
 #[test]
 fn a_flat_box_combines_with_a_leaning_box_whose_end_nearly_meets_its_end() {
-    check_near_ends([2.0, 2.0], std::f64::consts::PI / 6.0);
+    check_near_ends([2.0, 2.0], std::f64::consts::PI / 6.0, 0.0);
+}
+
+#[test]
+fn a_steep_wedge_combines_with_a_leaning_box_whose_end_nearly_meets_its_end() {
+    check_near_ends([0.0, 12.0], std::f64::consts::PI / 12.0, 0.0);
+}
+
+#[test]
+fn a_steep_wedge_combines_with_a_flared_box_whose_end_nearly_meets_its_end() {
+    check_near_ends([0.0, 12.0], 0.0, 3.0);
 }
