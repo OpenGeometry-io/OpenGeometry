@@ -28,7 +28,7 @@ pub(crate) enum RegionBooleanError {
 struct WeldedBoundary {
     edges: Vec<Edge2>,
     ends: Vec<(usize, usize)>,
-    vertex_count: usize,
+    vertices: Vec<Pt2>,
 }
 
 impl std::fmt::Display for RegionBooleanError {
@@ -183,11 +183,21 @@ fn regions_at_limit(
     filled: impl Fn(Pt2) -> bool,
 ) -> Result<Vec<RingRegion>, RegionBooleanError> {
     let split = subdivided_edges(edges, limit, crossings);
-    let boundary = welded_boundary(boundary_edges(&split, limit, filled), limit);
+    let mut boundary = welded_boundary(boundary_edges(&split, limit, filled), limit);
     if has_doubled_edges(&boundary, limit) {
         return Err(RegionBooleanError::OpenBoundary);
     }
-    nested_regions(boundary_loops(&boundary, limit)?, eps)
+    if crossings == Crossings::OnEachEdge {
+        return nested_regions(boundary_loops(&boundary, limit)?, eps);
+    }
+    for (edge, &(from, to)) in boundary.edges.iter_mut().zip(&boundary.ends) {
+        *edge = (boundary.vertices[from], boundary.vertices[to]);
+    }
+    let loops = boundary_loops(&boundary, limit)?;
+    nested_regions(
+        loops.iter().flat_map(|ring| touching_rings(ring)).collect(),
+        eps,
+    )
 }
 
 fn has_doubled_edges(boundary: &WeldedBoundary, limit: f64) -> bool {
@@ -358,13 +368,13 @@ fn welded_boundary(mut edges: Vec<Edge2>, eps: f64) -> WeldedBoundary {
     WeldedBoundary {
         edges,
         ends,
-        vertex_count: weld.vertex_count(),
+        vertices: weld.into_vertices(),
     }
 }
 
 fn boundary_loops(welded: &WeldedBoundary, eps: f64) -> Result<Vec<Vec<Pt2>>, RegionBooleanError> {
     let boundary = &welded.edges;
-    let mut out_edges: Vec<Vec<usize>> = vec![Vec::new(); welded.vertex_count];
+    let mut out_edges: Vec<Vec<usize>> = vec![Vec::new(); welded.vertices.len()];
     for (idx, &(start, _)) in welded.ends.iter().enumerate() {
         out_edges[start].push(idx);
     }

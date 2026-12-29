@@ -1,5 +1,5 @@
 use super::{area, edges_of, p, rectangle, regions, DEFAULT_EPS};
-use crate::geom2d::boolean2d::{boolean_oriented_regions, PlanarBooleanOp};
+use crate::geom2d::boolean2d::{boolean_oriented_regions, PlanarBooleanOp, RingRegion};
 use crate::geom2d::poly2d::{signed_area2, Pt2};
 
 struct Seeded(u64);
@@ -362,6 +362,140 @@ fn three_outlines_one_after_the_other_give_the_exact_areas() {
                 ));
             }
         }
+    }
+    assert_none(&failures);
+}
+
+fn sharp_triangle(seeded: &mut Seeded) -> Vec<Pt2> {
+    loop {
+        let mut angles = [(); 3].map(|()| seeded.between(0.0, std::f64::consts::TAU));
+        angles.sort_by(f64::total_cmp);
+        let ring = angles
+            .map(|angle| p(6.0 * angle.cos(), 6.0 * angle.sin()))
+            .to_vec();
+        let apart = [
+            angles[1] - angles[0],
+            angles[2] - angles[1],
+            angles[0] + std::f64::consts::TAU - angles[2],
+        ];
+        if apart.iter().all(|&gap| gap > 0.02) {
+            return ring;
+        }
+    }
+}
+
+fn ragged_outline(seeded: &mut Seeded, count: usize, low: f64, high: f64) -> Vec<Pt2> {
+    let turn = seeded.between(0.0, std::f64::consts::TAU);
+    (0..count)
+        .map(|index| {
+            let step = index as f64 + seeded.between(0.0, 0.7);
+            let angle = turn + step * std::f64::consts::TAU / count as f64;
+            let reach = seeded.between(low, high);
+            p(reach * angle.cos(), reach * angle.sin())
+        })
+        .collect()
+}
+
+fn rings_of(found: Vec<RingRegion>) -> Vec<Vec<Pt2>> {
+    found
+        .into_iter()
+        .flat_map(|region| std::iter::once(region.outer).chain(region.holes))
+        .collect()
+}
+
+fn broken_area_laws(a: &[Vec<Pt2>], b: &[Vec<Pt2>]) -> Vec<String> {
+    let total = |rings: &[Vec<Pt2>]| rings.iter().map(|ring| signed_area2(ring)).sum::<f64>();
+    let around = |rings: &[Vec<Pt2>]| rings.iter().map(|ring| perimeter(ring)).sum::<f64>();
+    let tolerance = 2.5 * DEFAULT_EPS * (around(a) + around(b));
+    let mut broken = Vec::new();
+    let mut run = |name: &str, a: &[Vec<Pt2>], b: &[Vec<Pt2>], operation| {
+        boolean_oriented_regions(a, b, operation, DEFAULT_EPS)
+            .map(rings_of)
+            .map_err(|error| broken.push(format!("{name}: {error}")))
+            .ok()
+    };
+    let found = (
+        run("a or b", a, b, PlanarBooleanOp::Union),
+        run("b or a", b, a, PlanarBooleanOp::Union),
+        run("a and b", a, b, PlanarBooleanOp::Intersection),
+        run("b and a", b, a, PlanarBooleanOp::Intersection),
+        run("a less b", a, b, PlanarBooleanOp::Subtraction),
+        run("b less a", b, a, PlanarBooleanOp::Subtraction),
+    );
+    let (Some(either), Some(either_back), Some(both), Some(both_back), Some(rest), Some(other)) =
+        found
+    else {
+        return broken;
+    };
+    let Some(whole) = run("a less b, or b", &rest, b, PlanarBooleanOp::Union) else {
+        return broken;
+    };
+    for (law, left, right) in [
+        ("order of a union", total(&either), total(&either_back)),
+        ("order of an intersection", total(&both), total(&both_back)),
+        (
+            "union and intersection",
+            total(&either) + total(&both),
+            total(a) + total(b),
+        ),
+        ("a in two parts", total(&rest) + total(&both), total(a)),
+        ("b in two parts", total(&other) + total(&both), total(b)),
+        ("the part put back", total(&whole), total(&either)),
+    ] {
+        if (left - right).abs() > tolerance {
+            broken.push(format!("{law}: {left} and {right}"));
+        }
+    }
+    broken
+}
+
+#[test]
+fn seeded_areas_add_up_in_either_order_and_after_a_part_is_put_back() {
+    let mut seeded = Seeded(0x2545_f491_4f6c_dd1d);
+    let mut failures = Vec::new();
+    let steps = [
+        (0.0, 0.0),
+        (8.0, 0.0),
+        (8.0, 3.0),
+        (5.0, 3.0),
+        (5.0, 6.0),
+        (2.0, 6.0),
+        (2.0, 4.0),
+        (0.0, 4.0),
+    ]
+    .map(|(x, z)| p(x, z));
+    for index in 0..30_000 {
+        let reach = 10.0_f64.powf(seeded.between(-7.5, -5.0));
+        let count = seeded.between(4.0, 10.0) as usize;
+        let shape = match index % 5 {
+            0..=2 => ragged_outline(&mut seeded, count, 6.0, 12.0),
+            3 => turned(&steps, seeded.between(0.0, 6.0), index % 2 == 0),
+            _ => sharp_triangle(&mut seeded),
+        };
+        let other = if index % 5 < 2 {
+            shape
+                .iter()
+                .map(|q| {
+                    p(
+                        q.x + seeded.between(-reach, reach),
+                        q.z + seeded.between(-reach, reach),
+                    )
+                })
+                .collect()
+        } else {
+            with_moved_edges(&shape, || {
+                if seeded.between(0.0, 1.0) < 0.3 {
+                    0.0
+                } else {
+                    seeded.between(-reach, reach)
+                }
+            })
+        };
+        failures.extend(
+            broken_area_laws(&[shape], &[other])
+                .into_iter()
+                .map(|failure| format!("{index} {reach:e}: {failure}")),
+        );
     }
     assert_none(&failures);
 }

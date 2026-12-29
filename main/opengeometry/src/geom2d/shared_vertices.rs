@@ -1,5 +1,5 @@
 use super::poly2d::{
-    crossing_margin, edge_box, nearby_boxes, point_on_edge_t, segment_cross_t2, Edge2, Pt2,
+    crossing_margin, dot2, edge_box, nearby_boxes, point_on_edge_t, segment_cross_t2, Edge2, Pt2,
 };
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -83,6 +83,10 @@ impl VertexWeld {
         self.vertices.len()
     }
 
+    pub(super) fn into_vertices(self) -> Vec<Pt2> {
+        self.vertices
+    }
+
     fn cell(&self, point: Pt2) -> (i64, i64) {
         (
             (point.x / self.reach).floor() as i64,
@@ -106,10 +110,16 @@ pub(super) fn edge_cuts(edges: &[Edge2], eps: f64, crossings: Crossings) -> Vec<
         let mut cuts = Vec::new();
         for j in near.of(i) {
             let (fa, fb) = edges[j];
-            let crossing = if crossings == Crossings::OnePoint && j < i {
-                segment_cross_t2(fa, fb, ea, eb, eps).map(|(point, _, t)| (point, t))
-            } else {
-                segment_cross_t2(ea, eb, fa, fb, eps).map(|(point, t, _)| (point, t))
+            let crossing = match crossings {
+                Crossings::OnEachEdge => {
+                    segment_cross_t2(ea, eb, fa, fb, eps).map(|(point, t, _)| (point, t))
+                }
+                Crossings::OnePoint if meet_at_an_end(edges[i], edges[j], eps) => None,
+                Crossings::OnePoint => {
+                    let ((a1, a2), (b1, b2)) = (edges[i.min(j)], edges[i.max(j)]);
+                    segment_cross_t2(a1, a2, b1, b2, eps)
+                        .map(|(point, _, _)| (point, share_along(ea, eb, point)))
+                }
             };
             cuts.extend(crossing);
         }
@@ -122,6 +132,24 @@ pub(super) fn edge_cuts(edges: &[Edge2], eps: f64, crossings: Crossings) -> Vec<
         edge_cuts.push(cuts);
     }
     edge_cuts
+}
+
+fn meet_at_an_end(first: Edge2, second: Edge2, eps: f64) -> bool {
+    let reaches = |end: Pt2, (a, b): Edge2| {
+        point_on_edge_t(a, b, end, eps).is_some()
+            || [a, b]
+                .iter()
+                .any(|other| (other.x - end.x).hypot(other.z - end.z) <= eps)
+    };
+    reaches(first.0, second)
+        || reaches(first.1, second)
+        || reaches(second.0, first)
+        || reaches(second.1, first)
+}
+
+fn share_along(a: Pt2, b: Pt2, point: Pt2) -> f64 {
+    let along = Pt2::new(b.x - a.x, b.z - a.z);
+    dot2(Pt2::new(point.x - a.x, point.z - a.z), along) / dot2(along, along)
 }
 
 pub(super) fn touching_rings(ring: &[Pt2]) -> Vec<Vec<Pt2>> {
