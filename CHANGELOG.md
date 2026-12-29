@@ -57,6 +57,10 @@ All notable changes to the `opengeometry` package are in this file. The format f
   parts over each other whose edges lie within the tolerance in plan, while a corner is further
   apart. They now give the outline. The sections of `sectionAtHeight` and of a cut between solids
   with flat faces use the same repair.
+- `booleanRegions2D` no longer fails when outlines with near edges are combined one after the
+  other: a gap narrower than the rounding of the coordinates no longer leaves the boundary open,
+  corners within the tolerance are joined only where no other corner lies between them, and small
+  areas far from the origin keep their sign.
 
 ## [3.1.0] - 2026-12-09
 

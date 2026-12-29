@@ -21,14 +21,14 @@ pub(super) fn dot2(a: Pt2, b: Pt2) -> f64 {
 }
 
 pub(crate) fn signed_area2(ring: &[Pt2]) -> f64 {
-    let mut area = 0.0;
-    let count = ring.len();
-    for i in 0..count {
-        let c = ring[i];
-        let n = ring[(i + 1) % count];
-        area += c.x * n.z - n.x * c.z;
-    }
-    area / 2.0
+    let Some(&origin) = ring.first() else {
+        return 0.0;
+    };
+    let from_origin = |point: Pt2| Pt2::new(point.x - origin.x, point.z - origin.z);
+    ring.windows(2)
+        .map(|pair| cross2(from_origin(pair[0]), from_origin(pair[1])))
+        .sum::<f64>()
+        / 2.0
 }
 
 pub(crate) fn segments_cross2(a1: Pt2, a2: Pt2, b1: Pt2, b2: Pt2, eps: f64) -> bool {
