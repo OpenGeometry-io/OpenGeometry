@@ -1,4 +1,4 @@
-use super::support::volume;
+use super::support::{ring_against_normal, volume};
 use crate::brep::{Accuracy, BrepEnvelope, Frame3};
 use crate::operations::modifying::boolean::dispatch::boolean_brep;
 use crate::operations::modifying::boolean::types::BooleanOp;
@@ -95,11 +95,18 @@ fn check_near_ends(heights: [f64; 2], lean: f64, flare: f64) {
                 ),
                 ("intersection", host, tool, BooleanOp::Intersection, shared),
             ] {
-                let outcome = boolean_brep(first, second, operation, "result".into())
-                    .and_then(|result| result.brep.validate().map(|_| volume(&result.brep).abs()));
+                let outcome =
+                    boolean_brep(first, second, operation, "result".into()).and_then(|result| {
+                        result.brep.validate()?;
+                        Ok((
+                            volume(&result.brep).abs(),
+                            ring_against_normal(&result.brep),
+                        ))
+                    });
                 let failure = match outcome {
-                    Ok(found) if (found - expected).abs() <= volume_limit => continue,
-                    Ok(found) => format!("{found} is not {expected}"),
+                    Ok((_, Some(turned))) => turned,
+                    Ok((found, None)) if (found - expected).abs() <= volume_limit => continue,
+                    Ok((found, None)) => format!("{found} is not {expected}"),
                     Err(error) => format!("{error:?}"),
                 };
                 failures.push(format!("{name} at {:+.2} nm: {failure}", (end - 4.0) * 1e9));
@@ -137,4 +144,60 @@ fn a_steep_wedge_combines_with_a_leaning_box_whose_end_nearly_meets_its_end() {
 #[test]
 fn a_steep_wedge_combines_with_a_flared_box_whose_end_nearly_meets_its_end() {
     check_near_ends([0.0, 12.0], 0.0, 3.0);
+}
+
+#[test]
+fn a_corner_that_passes_a_cutter_by_microns_leaves_a_small_step_that_faces_its_normal() {
+    let upright = |id: &str, outline: Vec<[f64; 2]>, bottom: f64, height: f64| {
+        primitives::linear_extrusion(
+            id.into(),
+            Frame3 {
+                origin: [0.0, 0.0, bottom],
+                ..Frame3::IDENTITY
+            },
+            outline,
+            Vec::new(),
+            height,
+            Accuracy::STANDARD,
+        )
+        .unwrap()
+    };
+    let (past, slope) = (2.0e-6, 0.05);
+    let top = |y: f64| 2.0 + slope * (y + past);
+    let wall = upright(
+        "wall",
+        vec![[0.0, 0.0], [4.0, 0.0], [4.0, 1.0], [0.75, 1.0]],
+        0.0,
+        3.0,
+    );
+    let sloped = primitives::linear_extrusion(
+        "sloped".into(),
+        Frame3 {
+            origin: [past, 0.0, 0.0],
+            x: [0.0, 1.0, 0.0],
+            y: [0.0, 0.0, 1.0],
+            z: [1.0, 0.0, 0.0],
+        },
+        vec![[-1.0, top(-1.0)], [2.0, top(2.0)], [2.0, 4.0], [-1.0, 4.0]],
+        Vec::new(),
+        5.0,
+        Accuracy::STANDARD,
+    )
+    .unwrap();
+    let level = upright(
+        "level",
+        vec![[-1.0, -1.0], [past, -1.0], [past, 2.0], [-1.0, 2.0]],
+        2.0,
+        2.0,
+    );
+    let mut result = wall;
+    for tool in [sloped, level] {
+        result = boolean_brep(&result, &tool, BooleanOp::Subtraction, "cut".into())
+            .unwrap()
+            .brep;
+        result.validate().unwrap();
+        assert_eq!(ring_against_normal(&result), None);
+    }
+    let expected = 3.625 * (2.0 + slope * past) + slope * 1.75;
+    assert!((volume(&result).abs() - expected).abs() <= 1.0e-9);
 }

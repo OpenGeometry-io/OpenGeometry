@@ -1,4 +1,4 @@
-use super::support::volume;
+use super::support::{ring_against_normal, volume};
 use crate::brep::{Accuracy, BrepEnvelope};
 use crate::math::Point3;
 use crate::operations::modifying::boolean::dispatch::boolean_brep_with_handlers;
@@ -42,6 +42,11 @@ fn assert_volumes(prism: &BrepEnvelope, block: &BrepEnvelope, expected: [f64; 3]
             .unwrap_or_else(|error| panic!("{operation:?} {label}: {error:?}"));
         result.brep.validate().unwrap();
         assert!(result.brep.topology.shells.iter().all(|s| s.is_closed));
+        assert_eq!(
+            ring_against_normal(&result.brep),
+            None,
+            "{operation:?} {label}"
+        );
         let measured = volume(&result.brep);
         assert!(
             (measured - expected).abs() <= 1.0e-7,
