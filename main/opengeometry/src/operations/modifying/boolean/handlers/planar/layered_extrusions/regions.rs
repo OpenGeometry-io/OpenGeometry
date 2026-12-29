@@ -1,7 +1,9 @@
 use crate::brep::{Accuracy, BrepEnvelope, Frame3, GeometryError, SurfaceGeometry};
 use crate::geom2d::{boolean_oriented_regions, PlanarBooleanOp, Pt2, RingRegion};
 use crate::math::{cross, dot, scale, sub};
-use crate::operations::modifying::boolean::handlers::planar::facets::{coverage, loop_positions};
+use crate::operations::modifying::boolean::handlers::planar::facets::{
+    coverage, loop_positions, one_point,
+};
 use crate::operations::modifying::boolean::operands::PrismaticInput;
 
 pub(super) struct LayerBoundaries {
@@ -38,7 +40,7 @@ pub(super) fn layer_regions(
         .windows(2)
         .map(|span| -> Result<Vec<RingRegion>, GeometryError> {
             let middle = (span[0] + span[1]) / 2.0;
-            let host_regions = slice_regions(host, frame, middle, accuracy.intersection)?;
+            let host_regions = slice_regions(host, frame, middle, one_point(accuracy))?;
             Ok(boolean_oriented_regions(
                 &region_contours(&host_regions),
                 if middle > b_lo && middle < b_hi {
@@ -47,7 +49,7 @@ pub(super) fn layer_regions(
                     &[]
                 },
                 PlanarBooleanOp::Subtraction,
-                accuracy.intersection,
+                one_point(accuracy),
             )?)
         })
         .collect::<Result<Vec<_>, _>>()
@@ -184,13 +186,13 @@ pub(super) fn layer_boundaries(
             &below,
             &above,
             PlanarBooleanOp::Subtraction,
-            accuracy.intersection,
+            one_point(accuracy),
         )?);
         exposed_down.push(boolean_oriented_regions(
             &above,
             &below,
             PlanarBooleanOp::Subtraction,
-            accuracy.intersection,
+            one_point(accuracy),
         )?);
     }
     let mut vertices = Vec::new();

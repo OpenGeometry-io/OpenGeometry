@@ -169,6 +169,29 @@ pub(crate) fn winding_number2(p: Pt2, ring: &[Pt2]) -> i32 {
 
 pub(crate) type Edge2 = (Pt2, Pt2);
 
+pub(crate) fn ring_edges(ring: &[Pt2]) -> impl Iterator<Item = Edge2> + '_ {
+    ring.iter()
+        .copied()
+        .zip(ring.iter().copied().cycle().skip(1))
+}
+
+pub(crate) fn edges_enclose2(point: Pt2, edges: &[Edge2]) -> bool {
+    edges
+        .iter()
+        .map(|&(from, to)| {
+            let left = (to.x - from.x) * (point.z - from.z) - (to.z - from.z) * (point.x - from.x);
+            if from.z <= point.z && point.z < to.z && left > 0.0 {
+                1
+            } else if to.z <= point.z && point.z < from.z && left < 0.0 {
+                -1
+            } else {
+                0
+            }
+        })
+        .sum::<i32>()
+        != 0
+}
+
 pub(super) fn point_on_edge_t(a: Pt2, b: Pt2, p: Pt2, eps: f64) -> Option<(Pt2, f64)> {
     let rx = b.x - a.x;
     let rz = b.z - a.z;

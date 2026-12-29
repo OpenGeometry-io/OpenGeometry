@@ -55,6 +55,10 @@ pub(super) fn loop_positions(
     Ok(points)
 }
 
+pub(super) fn one_point(accuracy: Accuracy) -> f64 {
+    accuracy.geometric / 4.0
+}
+
 pub(super) fn coverage() -> GeometryError {
     coverage_gap(
         "layered planar profile extrusion",
@@ -74,7 +78,7 @@ impl PlanarFacets {
     }
 
     fn vertex(&mut self, point: Point3) -> u32 {
-        let reach = self.accuracy.geometric / 4.0;
+        let reach = one_point(self.accuracy);
         let cell = point.map(|value| (value / (2.0 * reach)).floor() as i64);
         let found = (0..27)
             .filter_map(|step: i64| {
@@ -142,7 +146,7 @@ impl PlanarFacets {
             else {
                 return Err(coverage());
             };
-            let sense = if norm(sub(origin, ring[index])) <= self.accuracy.geometric / 4.0
+            let sense = if norm(sub(origin, ring[index])) <= one_point(self.accuracy)
                 && dot(direction, sub(ring[next], ring[index])) > 0.0
             {
                 Orientation::Forward

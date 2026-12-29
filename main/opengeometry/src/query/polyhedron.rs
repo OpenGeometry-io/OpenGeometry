@@ -1,6 +1,6 @@
 use super::planar_section::{planar_faces, ring_vertices, PlanarFace};
 use crate::brep::{Accuracy, BrepEnvelope, Frame3, GeometryError};
-use crate::geom2d::{regions_from_edges_by, Pt2};
+use crate::geom2d::{edges_enclose2, regions_from_edges_by, Pt2};
 use crate::math::{add, cross, dot, finite, scale, sub, Interval, Point3};
 use std::collections::HashMap;
 
@@ -189,23 +189,6 @@ impl Level {
     }
 }
 
-fn encloses(edges: &[(Pt2, Pt2)], point: Pt2) -> bool {
-    edges
-        .iter()
-        .map(|&(from, to)| {
-            let left = (to.x - from.x) * (point.z - from.z) - (to.z - from.z) * (point.x - from.x);
-            if from.z <= point.z && point.z < to.z && left > 0.0 {
-                1
-            } else if to.z <= point.z && point.z < from.z && left < 0.0 {
-                -1
-            } else {
-                0
-            }
-        })
-        .sum::<i32>()
-        != 0
-}
-
 fn enclosed_regions(
     chains: &[Vec<(Pt2, Pt2)>],
     accuracy: Accuracy,
@@ -216,7 +199,7 @@ fn enclosed_regions(
         .map(|edges| joined_edges(edges, &mut corners, accuracy.geometric))
         .collect::<Vec<_>>();
     let regions = regions_from_edges_by(&chains.concat(), accuracy.intersection, |point| {
-        chains.iter().any(|edges| encloses(edges, point))
+        chains.iter().any(|edges| edges_enclose2(point, edges))
     })?;
     let turning = |ring: &Vec<Pt2>| turning_points(ring, accuracy.intersection);
     Ok(regions

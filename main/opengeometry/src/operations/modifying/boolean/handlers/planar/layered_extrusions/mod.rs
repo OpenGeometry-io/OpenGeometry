@@ -1,6 +1,6 @@
 mod regions;
 
-use super::facets::{coverage, finish, PlanarFacets};
+use super::facets::{coverage, finish, one_point, PlanarFacets};
 use crate::brep::{
     unit, Accuracy, BrepEnvelope, CurveGeometry, FaceProvenance, FaceRole, FaceSource, Frame3,
     GeometryError, SurfaceGeometry,
@@ -168,7 +168,7 @@ fn cap(
                 base.point([sample.x, sample.z, level]),
                 frame.z,
                 role == FaceRole::Cut,
-                facets.accuracy.intersection,
+                one_point(facets.accuracy),
             )?;
             if !sources.is_empty() {
                 selected = Some((sources, role));
@@ -180,7 +180,7 @@ fn cap(
                 "layered planar cap has no source face at level {level}"
             ))
         })?;
-        let mut outer = split_ring(&region.outer, vertices, facets.accuracy.geometric / 4.0)
+        let mut outer = split_ring(&region.outer, vertices, one_point(facets.accuracy))
             .into_iter()
             .map(|point| base.point([point.x, point.z, level]))
             .collect::<Vec<_>>();
@@ -188,7 +188,7 @@ fn cap(
             .holes
             .iter()
             .map(|ring| {
-                split_ring(ring, vertices, facets.accuracy.geometric / 4.0)
+                split_ring(ring, vertices, one_point(facets.accuracy))
                     .into_iter()
                     .map(|point| base.point([point.x, point.z, level]))
                     .collect::<Vec<_>>()
@@ -386,7 +386,7 @@ fn side_faces(
     } = *slab;
     for region in regions {
         for ring in std::iter::once(&region.outer).chain(&region.holes) {
-            let ring = split_ring(ring, vertices, facets.accuracy.geometric / 4.0);
+            let ring = split_ring(ring, vertices, one_point(facets.accuracy));
             for index in 0..ring.len() {
                 let from = ring[index];
                 let to = ring[(index + 1) % ring.len()];
@@ -407,8 +407,8 @@ fn side_faces(
                     ],
                     0.25,
                 );
-                let a_sources = side_sources(a, midpoint, normal, facets.accuracy.intersection)?;
-                let b_sources = side_sources(b, midpoint, normal, facets.accuracy.intersection)?;
+                let a_sources = side_sources(a, midpoint, normal, one_point(facets.accuracy))?;
+                let b_sources = side_sources(b, midpoint, normal, one_point(facets.accuracy))?;
                 let is_cut = a_sources.is_empty() && !b_sources.is_empty();
                 let sources = if is_cut { b_sources } else { a_sources };
                 if sources.is_empty() {

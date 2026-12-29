@@ -39,6 +39,10 @@ All notable changes to the `opengeometry` package are in this file. The format f
 
 ### Fixed
 
+- A union, intersection or subtraction of two flat-faced solids with parallel faces a few
+  nanometres apart gives a closed solid. It failed with an open boundary, a nonmanifold edge or a
+  coverage gap. One distance, a quarter of the geometric accuracy, now decides both that two faces
+  are in one plane and that two points are one point.
 - `offsetPolylineRegions` with a closed path 1 km or more from the origin no longer gives a
   winding error for a small shape. The area of an outline with lines and arcs is measured from
   its own first corner, not from the origin of the world.

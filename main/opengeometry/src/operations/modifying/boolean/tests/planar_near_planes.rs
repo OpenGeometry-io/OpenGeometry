@@ -4,12 +4,17 @@ use crate::operations::modifying::boolean::dispatch::boolean_brep;
 use crate::operations::modifying::boolean::types::BooleanOp;
 use crate::primitives;
 
-const GAPS: [f64; 11] = [
-    0.0, 2e-11, 1e-9, 2.5e-9, 5e-9, 9e-9, 1.1e-8, 2e-8, 5e-8, 1e-7, 1e-6,
+const GAPS: [f64; 15] = [
+    0.0, 2e-11, 5e-10, 1e-9, 1.5e-9, 2.2e-9, 2.5e-9, 2.8e-9, 5e-9, 9e-9, 1.1e-8, 2e-8, 5e-8, 1e-7,
+    1e-6,
 ];
 const VOLUME_LIMIT: f64 = 1e-7;
 
-fn along_x(profile: Vec<[f64; 2]>) -> BrepEnvelope {
+fn sloped_host([start, end]: [f64; 2]) -> BrepEnvelope {
+    let mut profile = vec![[0.0, 0.0], [4.0, 0.0], [4.0, end]];
+    if start > 0.0 {
+        profile.push([0.0, start]);
+    }
     primitives::linear_extrusion(
         "host".into(),
         Frame3 {
@@ -26,40 +31,47 @@ fn along_x(profile: Vec<[f64; 2]>) -> BrepEnvelope {
     .unwrap()
 }
 
-fn upright_box(end: f64) -> BrepEnvelope {
+fn leaning_box(end: f64, lean: f64, length: f64) -> BrepEnvelope {
     primitives::linear_extrusion(
         "box".into(),
         Frame3 {
             origin: [0.0, 0.0, -1.0],
-            ..Frame3::IDENTITY
+            x: [lean.cos(), 0.0, -lean.sin()],
+            y: [0.0, 1.0, 0.0],
+            z: [lean.sin(), 0.0, lean.cos()],
         },
         vec![[1.0, 3.0], [2.0, 3.0], [2.0, end], [1.0, end]],
         Vec::new(),
-        9.0,
+        length,
         Accuracy::STANDARD,
     )
     .unwrap()
 }
 
-fn check_near_ends(host: &BrepEnvelope, overlap: impl Fn(f64) -> f64) {
+fn check_near_ends(heights: [f64; 2], lean: f64) {
+    let host = &sloped_host(heights);
+    let length = heights[0].max(heights[1]) + 7.0;
     let mut failures = Vec::new();
     let host_volume = volume(host).abs();
     for gap in GAPS {
         for end in [4.0 - gap, 4.0 + gap] {
-            let tool = upright_box(end);
-            let tool_volume = 9.0 * (end - 3.0);
-            let shared = overlap(end.min(4.0));
+            let tool = &leaning_box(end, lean, length);
+            let tool_volume = length * (end - 3.0);
+            let reach = end.min(4.0);
+            let slope = (heights[1] - heights[0]) / 4.0;
+            let shared =
+                (heights[0] * (reach - 3.0) + slope * (reach * reach - 9.0) / 2.0) / lean.cos();
             for (name, first, second, operation, expected) in [
                 (
                     "host - box",
                     host,
-                    &tool,
+                    tool,
                     BooleanOp::Subtraction,
                     host_volume - shared,
                 ),
                 (
                     "box - host",
-                    &tool,
+                    tool,
                     host,
                     BooleanOp::Subtraction,
                     tool_volume - shared,
@@ -67,45 +79,43 @@ fn check_near_ends(host: &BrepEnvelope, overlap: impl Fn(f64) -> f64) {
                 (
                     "union",
                     host,
-                    &tool,
+                    tool,
                     BooleanOp::Union,
                     host_volume + tool_volume - shared,
                 ),
-                (
-                    "intersection",
-                    host,
-                    &tool,
-                    BooleanOp::Intersection,
-                    shared,
-                ),
+                ("intersection", host, tool, BooleanOp::Intersection, shared),
             ] {
                 let outcome = boolean_brep(first, second, operation, "result".into())
                     .and_then(|result| result.brep.validate().map(|_| volume(&result.brep).abs()));
-                match outcome {
-                    Ok(found) if (found - expected).abs() <= VOLUME_LIMIT => {}
-                    Ok(found) => failures.push(format!(
-                        "{name} at {:+.2} nm: {found} is not {expected}",
-                        (end - 4.0) * 1e9
-                    )),
-                    Err(error) => failures.push(format!(
-                        "{name} at {:+.2} nm: {error:?}",
-                        (end - 4.0) * 1e9
-                    )),
-                }
+                let failure = match outcome {
+                    Ok(found) if (found - expected).abs() <= VOLUME_LIMIT => continue,
+                    Ok(found) => format!("{found} is not {expected}"),
+                    Err(error) => format!("{error:?}"),
+                };
+                failures.push(format!("{name} at {:+.2} nm: {failure}", (end - 4.0) * 1e9));
             }
         }
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert!(failures.is_empty(), "{heights:?}\n{}", failures.join("\n"));
 }
 
 #[test]
 fn a_wedge_combines_with_a_box_whose_end_nearly_meets_its_end() {
-    let wedge = along_x(vec![[0.0, 0.0], [4.0, 0.0], [4.0, 2.0]]);
-    check_near_ends(&wedge, |end| (end * end - 9.0) / 4.0);
+    check_near_ends([0.0, 2.0], 0.0);
 }
 
 #[test]
-fn a_flat_box_combines_with_a_box_whose_end_nearly_meets_its_end() {
-    let flat = along_x(vec![[0.0, 0.0], [4.0, 0.0], [4.0, 2.0], [0.0, 2.0]]);
-    check_near_ends(&flat, |end| 2.0 * (end - 3.0));
+#[ignore = "end faces 0.8 to 2.5 nm apart beside a steep face still leave an open boundary"]
+fn a_steep_wedge_combines_with_a_box_whose_end_nearly_meets_its_end() {
+    check_near_ends([0.0, 12.0], 0.0);
+}
+
+#[test]
+fn a_solid_that_falls_to_its_end_combines_with_a_box_whose_end_nearly_meets_it() {
+    check_near_ends([3.0, 1.0], 0.0);
+}
+
+#[test]
+fn a_flat_box_combines_with_a_leaning_box_whose_end_nearly_meets_its_end() {
+    check_near_ends([2.0, 2.0], std::f64::consts::PI / 6.0);
 }

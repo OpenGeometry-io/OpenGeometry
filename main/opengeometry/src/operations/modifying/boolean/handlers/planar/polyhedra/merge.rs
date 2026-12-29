@@ -1,7 +1,8 @@
-use super::sections::{local_ring, PlanarFace, PlanarFacet};
+use super::sections::{local_ring, outline_on_plane, PlanarFace, PlanarFacet};
 use crate::brep::{Accuracy, BrepEnvelope, FaceProvenance, FaceRole, Frame3, GeometryError};
 use crate::geom2d::{boolean_oriented_regions, PlanarBooleanOp, Pt2};
-use crate::math::{dot, sub, Point3};
+use crate::math::{dot, Point3};
+use crate::operations::modifying::boolean::handlers::planar::facets::one_point;
 use crate::operations::modifying::boolean::operands::brep_face_source;
 
 type Inputs<'a> = [(&'a BrepEnvelope, &'a [PlanarFace]); 2];
@@ -24,7 +25,10 @@ pub(super) fn merged_coplanar(
         }
         let frame = pieces[start].frame;
         let group = (start..pieces.len())
-            .filter(|&index| !grouped[index] && same_plane(frame, pieces[index].frame, accuracy))
+            .filter(|&index| {
+                let piece = &pieces[index];
+                !grouped[index] && same_plane(frame, piece.frame, &piece.outer, accuracy)
+            })
             .collect::<Vec<_>>();
         for &index in &group {
             grouped[index] = true;
@@ -54,7 +58,7 @@ fn coincident_faces(
         .flat_map(|(input, &(body, faces))| {
             faces
                 .iter()
-                .filter(move |face| same_plane(frame, face.frame, accuracy))
+                .filter(move |face| same_plane(frame, face.frame, &face.polygon, accuracy))
                 .map(move |face| (input, body, face))
         })
         .collect::<Vec<_>>();
@@ -75,7 +79,7 @@ fn coincident_faces(
         &member_rings.concat(),
         &[],
         PlanarBooleanOp::Union,
-        accuracy.intersection,
+        one_point(accuracy),
     )?;
     let mut merges = Vec::new();
     for region in union {
@@ -128,12 +132,11 @@ fn lifted_rings(rings: &[Vec<Pt2>], frame: Frame3) -> Vec<Vec<Point3>> {
 
 fn overlaps(a: &[Vec<Pt2>], b: &[Vec<Pt2>], accuracy: Accuracy) -> Result<bool, GeometryError> {
     Ok(
-        !boolean_oriented_regions(a, b, PlanarBooleanOp::Intersection, accuracy.intersection)?
+        !boolean_oriented_regions(a, b, PlanarBooleanOp::Intersection, one_point(accuracy))?
             .is_empty(),
     )
 }
 
-fn same_plane(frame: Frame3, other: Frame3, accuracy: Accuracy) -> bool {
-    dot(frame.z, other.z) >= 1.0 - 1.0e-10
-        && dot(frame.z, sub(other.origin, frame.origin)).abs() <= accuracy.intersection
+fn same_plane(frame: Frame3, other: Frame3, outline: &[Point3], accuracy: Accuracy) -> bool {
+    dot(frame.z, other.z) > 0.0 && outline_on_plane(frame, outline, one_point(accuracy))
 }

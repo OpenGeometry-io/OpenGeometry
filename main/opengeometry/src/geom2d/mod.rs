@@ -20,6 +20,6 @@ pub(super) use offset::{
     OffsetOptions,
 };
 pub(super) use poly2d::{
-    crossing_margin, nearby_boxes, point_in_ring2, probe_reach, segments_cross2, self_intersects2,
-    signed_area2, winding_number2, Nearby, Pt2,
+    crossing_margin, edges_enclose2, nearby_boxes, point_in_ring2, probe_reach, ring_edges,
+    segments_cross2, self_intersects2, signed_area2, Edge2, Nearby, Pt2,
 };
