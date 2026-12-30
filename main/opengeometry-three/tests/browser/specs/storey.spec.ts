@@ -22,12 +22,14 @@ function timingBaseline(): TimingBlock | undefined {
 for (const backend of ['inline', 'worker'] as const) {
   test(
     `storey has 200 distinct walls with four measured openings each and 1000 instances with ${backend}`,
-    async ({ page }) => {
+    async ({ page }, testInfo) => {
       test.setTimeout(120_000);
-      await page.goto(`/acceptance.html?backend=${backend}`);
+      const captureDir = (process.env as Record<string, string | undefined>)['OG_STOREY_CAPTURE_DIR'];
+      const diagnostic = captureDir !== undefined;
+      await page.goto(`/acceptance.html?backend=${backend}${diagnostic ? '&diagnosticReadback=1' : ''}`);
       await expect(page.locator('#status')).toHaveText('Acceptance ready', { timeout: 20_000 });
       try {
-        const measured = await page.evaluate(async (geometry) => {
+        const measured = await page.evaluate(async ({ geometry, backend }) => {
           const fixture = window.ogAcceptance;
           if (!fixture) throw new Error('The acceptance page published no fixture');
           const started = performance.now();
@@ -47,9 +49,29 @@ for (const backend of ['inline', 'worker'] as const) {
           if (result.failed !== 0) {
             throw new Error(`Storey scene left ${String(result.failed)} bodies without current geometry`);
           }
-          return { geometryCount: result.geometryCount, buildMs };
-        }, { floor: GEOMETRY_FLOOR, bound: GEOMETRY_BOUND });
+          if (result.backend !== backend) throw new Error(`Storey used ${result.backend} instead of ${backend}`);
+          for (const submission of [result.firstSubmission, result.secondSubmission]) {
+            if (!Number.isFinite(submission.triangles) || !Number.isFinite(submission.calls)) {
+              throw new Error(`Storey submission has no graphics counts: ${JSON.stringify(result)}`);
+            }
+          }
+          if (!Number.isFinite(result.settlementMs) || !Number.isFinite(result.buildAndSecondSubmitMs)) {
+            throw new Error(`Storey readiness has no timing: ${JSON.stringify(result)}`);
+          }
+          return { geometryCount: result.geometryCount, buildMs, backend: result.backend,
+            graphicsBackend: result.graphicsBackend, camera: result.camera,
+            firstSubmission: result.firstSubmission,
+            secondSubmission: result.secondSubmission, settlementMs: result.settlementMs,
+            renderMs: result.renderMs, buildAndRenderMs: result.buildAndRenderMs,
+            buildAndSecondSubmitMs: result.buildAndSecondSubmitMs,
+            diagnosticGraphicsMs: result.diagnosticGraphicsMs, coverage: result.coverage,
+            representativePick: result.representativePick };
+        }, { geometry: { floor: GEOMETRY_FLOOR, bound: GEOMETRY_BOUND }, backend });
         console.log(`Storey scene with ${backend}: ${JSON.stringify(measured)}`);
+        if (captureDir) {
+          const name = `${backend}-${String(testInfo.repeatEachIndex)}.png`;
+          await page.screenshot({ path: `${captureDir}/${name}` });
+        }
       } finally {
         await disposeFixture(page);
       }
