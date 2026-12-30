@@ -1,23 +1,33 @@
+use super::smooth::neighbour;
 use crate::brep::{
-    period_lifted_uv, BrepEnvelope, EdgeGeometry, Face, GeometryError, HalfEdge, Orientation,
-    Surface, SurfaceGeometry,
+    period_lifted_uv, BrepEnvelope, CurveGeometry, Edge, EdgeGeometry, Face, GeometryError,
+    HalfEdge, Orientation, Surface, SurfaceGeometry,
 };
 use crate::math::Point3;
+use std::collections::BTreeSet;
 
-pub(super) fn trim_loop_samples(
+pub(super) fn trim_loop_samples<'a>(
     brep: &BrepEnvelope,
     face: &Face,
     loop_id: u32,
-    samples: &[Vec<Point3>],
+    samples: &'a [Vec<Point3>],
+    cuts: &mut Vec<&'a [Point3]>,
 ) -> Result<Vec<([f64; 2], Point3)>, GeometryError> {
     let periods = brep.geometry.surface(face.surface)?.charts()[face.trim.chart as usize].periods;
     let start = brep.topology.loops[loop_id as usize].start_halfedge;
     let mut current = start;
+    let halfedges = &brep.topology.halfedges;
+    let sample_limit = halfedges
+        .len()
+        .saturating_mul(maximum_edge_samples(samples));
     let mut result = Vec::new();
     loop {
-        let halfedge = &brep.topology.halfedges[current as usize];
+        let halfedge = &halfedges[current as usize];
         let edge = &brep.topology.edges[halfedge.edge as usize];
         let source = &samples[halfedge.edge as usize];
+        if is_planar_cut(brep, face, edge) {
+            cuts.push(source);
+        }
         let pcurve = halfedge
             .geometry_use
             .pcurve
@@ -63,13 +73,7 @@ pub(super) fn trim_loop_samples(
         if current == start {
             break;
         }
-        if result.len()
-            > brep
-                .topology
-                .halfedges
-                .len()
-                .saturating_mul(maximum_edge_samples(samples))
-        {
+        if result.len() > sample_limit {
             return Err(GeometryError::LimitExceeded(
                 "curved trim loop samples".into(),
             ));
@@ -81,6 +85,52 @@ pub(super) fn trim_loop_samples(
         ));
     }
     Ok(result)
+}
+
+fn is_planar_cut(brep: &BrepEnvelope, face: &Face, edge: &Edge) -> bool {
+    let EdgeGeometry::Curve { curve, .. } = edge.geometry else {
+        return false;
+    };
+    matches!(
+        brep.geometry.surfaces[face.surface as usize],
+        SurfaceGeometry::Cylinder { .. }
+    ) && matches!(
+        brep.geometry.curves[curve as usize],
+        CurveGeometry::Ellipse { .. }
+    ) && neighbour(brep, edge, face.id).is_some_and(|other| {
+        matches!(
+            brep.geometry.surfaces[other.surface as usize],
+            SurfaceGeometry::Plane { .. }
+        )
+    })
+}
+
+pub(super) fn planar_cut_chords(
+    cuts: &[&[Point3]],
+    points: &[Point3],
+    triangles: &[[usize; 3]],
+    boundary: &BTreeSet<(usize, usize)>,
+) -> BTreeSet<(usize, usize)> {
+    let mut chords = BTreeSet::new();
+    for cut in cuts {
+        let samples = cut
+            .iter()
+            .map(|p| p.map(f64::to_bits))
+            .collect::<BTreeSet<_>>();
+        let on_cut = points
+            .iter()
+            .map(|p| samples.contains(&p.map(f64::to_bits)))
+            .collect::<Vec<_>>();
+        for &[a, b, c] in triangles {
+            for (i, j) in [(a, b), (b, c), (c, a)] {
+                let key = (i.min(j), i.max(j));
+                if on_cut[i] && on_cut[j] && !boundary.contains(&key) {
+                    chords.insert(key);
+                }
+            }
+        }
+    }
+    chords
 }
 
 fn lifted_uv(

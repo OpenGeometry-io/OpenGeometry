@@ -51,3 +51,42 @@ fn write_mesh(record: &mut Record, title: &str, mesh: &Tessellation) {
     );
     record.block(&format!("{title}.positions"), &triples(&mesh.positions));
 }
+
+pub(crate) fn check_closed_meshes(body: &BrepEnvelope) {
+    use crate::kernel::{display_buffers, static_bucket};
+    for deflection in [0.01, 0.05] {
+        let mesh = tessellate(body, deflection, 2_000_000).unwrap();
+        assert_closed_mesh(&mesh.positions, &mesh.indices, deflection);
+    }
+    let bucket = static_bucket(body).unwrap();
+    for level in [bucket, bucket / 2.0, bucket * 2.0] {
+        let buffers = display_buffers(body, level, 2_000_000).unwrap();
+        assert_closed_mesh(&buffers.positions, &buffers.indices, level);
+    }
+}
+
+fn assert_closed_mesh<T: Into<f64> + Copy>(positions: &[T], indices: &[u32], level: f64) {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let mut triangles = BTreeSet::new();
+    let mut edges = BTreeMap::new();
+    for triangle in indices.chunks_exact(3) {
+        let mut points = [triangle[0], triangle[1], triangle[2]].map(|id| {
+            let start = id as usize * 3;
+            std::array::from_fn::<_, 3, _>(|axis| positions[start + axis].into().to_bits())
+        });
+        let [a, b, c] = points;
+        points.sort_unstable();
+        triangles.insert(points);
+        for (from, to) in [(a, b), (b, c), (c, a)] {
+            let edge = (from.min(to), from.max(to));
+            let (uses, balance) = edges.entry(edge).or_insert((0, 0));
+            *uses += 1;
+            *balance += if from < to { 1 } else { -1 };
+        }
+    }
+    let duplicates = indices.len() / 3 - triangles.len();
+    let four_uses = edges.values().filter(|&&(uses, _)| uses == 4).count();
+    assert_eq!((duplicates, four_uses), (0, 0), "deflection {level}");
+    assert!(!edges.is_empty() && edges.values().all(|&usage| usage == (2, 0)));
+}

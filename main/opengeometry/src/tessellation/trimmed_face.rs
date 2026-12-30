@@ -1,7 +1,8 @@
 use super::grid::Rect;
 use super::mesh::Tessellation;
 use super::trim::{
-    merged_grid_coordinates, periodic_band_loop, trim_loop_samples, trimmed_surface_edge_deviation,
+    merged_grid_coordinates, periodic_band_loop, planar_cut_chords, trim_loop_samples,
+    trimmed_surface_edge_deviation,
 };
 use crate::brep::{BrepEnvelope, Face, GeometryError, Surface, SurfaceGeometry};
 use crate::geom2d::{point_in_ring2, Pt2};
@@ -39,9 +40,10 @@ pub(super) fn curved_trimmed_face(
             size[axis % 2] = size[axis % 2].max(samples[edge].len().saturating_sub(1));
         }
     }
+    let mut cuts = Vec::new();
     let mut loops = Vec::with_capacity(face.trim.holes.len() + 1);
     for &loop_id in std::iter::once(&face.trim.outer).chain(&face.trim.holes) {
-        let points = trim_loop_samples(brep, face, loop_id, samples)?;
+        let points = trim_loop_samples(brep, face, loop_id, samples, &mut cuts)?;
         loops.push(points);
     }
     let surface = brep.geometry.surface(face.surface)?;
@@ -55,7 +57,7 @@ pub(super) fn curved_trimmed_face(
         shift_periodic_holes(face, surface, periods, &mut loops)?;
     }
     if !axis_aligned {
-        return general_curved_trimmed_face(brep, face, size, &loops, error, mesh, max_triangles);
+        return general_curved_trimmed_face(brep, face, &cuts, &loops, error, mesh, max_triangles);
     }
     let all_boundary = loops.iter().flatten().collect::<Vec<_>>();
     let us = merged_grid_coordinates(
@@ -197,7 +199,7 @@ fn shift_periodic_holes(
 fn general_curved_trimmed_face(
     brep: &BrepEnvelope,
     face: &Face,
-    _desired: [usize; 2],
+    cuts: &[&[Point3]],
     loops: &[Vec<([f64; 2], Point3)>],
     error: f64,
     mesh: &mut Tessellation,
@@ -226,8 +228,10 @@ fn general_curved_trimmed_face(
     let boundary_count = uv.len();
     let mut triangles = earcut_triangles(&uv, &holes)?;
     let surface = brep.geometry.surface(face.surface)?;
+    let mut cut_chords = planar_cut_chords(cuts, &points, &triangles, &boundary_edges);
     for _ in 0..128 {
-        let split_edges = edges_to_split(&triangles, &boundary_edges, surface, &uv, error);
+        let mut split_edges = edges_to_split(&triangles, &boundary_edges, surface, &uv, error);
+        split_edges.append(&mut cut_chords);
         if split_edges.is_empty() {
             break;
         }
