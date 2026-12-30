@@ -1,8 +1,9 @@
 use super::grid::Rect;
 use super::mesh::Tessellation;
 use super::trim::{
-    all_axis_aligned, merged_grid_coordinates, periodic_band_loop, planar_cut_chords,
-    trim_grid_size, trim_loop_samples, trimmed_surface_edge_deviation, uniform_coordinates,
+    all_axis_aligned, bounds_opening, merged_grid_coordinates, periodic_band_loop,
+    planar_cut_chords, trim_grid_size, trim_loop_samples, trimmed_surface_edge_deviation,
+    uniform_coordinates,
 };
 use super::{polar_trim, torus_trim, trim_quality};
 use crate::brep::{BrepEnvelope, Face, GeometryError, Surface, SurfaceGeometry};
@@ -271,6 +272,9 @@ fn general_curved_trimmed_face(
             trim_quality::improve(&uv, &mut triangles, scale);
         }
     }
+    trim_quality::align_opening(&uv, &points, &mut triangles, surface, error, || {
+        bounds_opening(brep, face)
+    })?;
     check_trim_refinement(face, surface, &triangles, &boundary_edges, &uv, error)?;
     polar_trim::close(fans, &mut uv, &mut points, &mut triangles);
     if triangles.len() > max_triangles {

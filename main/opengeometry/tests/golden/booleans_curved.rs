@@ -339,6 +339,25 @@ fn an_arch_cut_after_a_rectangular_door_keeps_closed_meshes() {
     crate::mesh::check_closed_meshes(&body);
 }
 
+fn round_window() -> crate::boolean_case::Built {
+    let round = primitives::cylinder("round".into(), radial(0.7, 1.5)?, 0.3, 0.6, standard())?;
+    Ok((ring_host()?, round))
+}
+
+#[test]
+fn ring_round_window_keeps_corner_normals_aligned() {
+    let (host, opening) = round_window().unwrap();
+    let body = stage(&host, &opening, BooleanOp::Subtraction, "round-window").unwrap();
+    crate::mesh::check_corner_normals(&body);
+}
+
+#[test]
+fn ring_arch_after_rectangle_keeps_corner_normals_aligned() {
+    let (host, opening) = after_rect().unwrap();
+    let body = stage(&host, &opening, BooleanOp::Subtraction, "arched-after-rect").unwrap();
+    crate::mesh::check_corner_normals(&body);
+}
+
 fn arched_openings() -> Vec<Case> {
     let ring = ring_host;
     let after_rect = operands(after_rect);
@@ -350,10 +369,6 @@ fn arched_openings() -> Vec<Case> {
             standard(),
         )?;
         Ok((wall, arch(0.0)?))
-    });
-    let round = operands(move || {
-        let round = primitives::cylinder("round".into(), radial(0.7, 1.5)?, 0.3, 0.6, standard())?;
-        Ok((ring()?, round))
     });
     vec![
         curved_subtraction(
@@ -372,7 +387,7 @@ fn arched_openings() -> Vec<Case> {
             after_rect,
         ),
         curved_subtraction("wall-arched-opening", "arched-wall", wall),
-        curved_subtraction("ring-round-window", "round-window", round),
+        curved_subtraction("ring-round-window", "round-window", operands(round_window)),
     ]
 }
 

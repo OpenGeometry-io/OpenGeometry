@@ -1,4 +1,6 @@
-use crate::math::Point3;
+use super::trim::trimmed_surface_edge_deviation;
+use crate::brep::{GeometryError, Surface, SurfaceGeometry};
+use crate::math::{cross, dot, sub, Point3};
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -82,6 +84,57 @@ fn should_flip(points: &[[f64; 2]], [a, b, c, d]: [usize; 4]) -> bool {
 }
 
 pub(super) fn improve(uv: &[[f64; 2]], triangles: &mut [[usize; 3]], metric: f64) {
+    flip_edges(uv, triangles, metric, |_| true);
+}
+
+pub(super) fn align_opening(
+    uv: &[[f64; 2]],
+    points: &[Point3],
+    triangles: &mut [[usize; 3]],
+    surface: &SurfaceGeometry,
+    error: f64,
+    bounds_opening: impl FnOnce() -> bool,
+) -> Result<(), GeometryError> {
+    let SurfaceGeometry::Cylinder { radius, .. } = surface else {
+        return Ok(());
+    };
+    let normals = uv
+        .iter()
+        .map(|&p| surface.normal_at(p))
+        .collect::<Result<Vec<_>, _>>()?;
+    let opposed = |&[a, b, c]: &[usize; 3]| {
+        let winding = cross(sub(points[b], points[a]), sub(points[c], points[a]));
+        [a, b, c].into_iter().any(|i| {
+            let alignment = dot(winding, normals[i]);
+            !alignment.is_finite() || alignment <= 0.0
+        })
+    };
+    if triangles.iter().any(opposed) && bounds_opening() {
+        let mut affected = vec![false; uv.len()];
+        for triangle in triangles.iter().filter(|t| opposed(t)) {
+            for &i in triangle {
+                affected[i] = true;
+            }
+        }
+        flip_edges(uv, triangles, *radius, |[a, b, c, d]| {
+            [a, b, c, d].into_iter().any(|i| affected[i])
+                && trimmed_surface_edge_deviation(surface, uv, c, d) <= 2.0 * error
+        });
+        if triangles.iter().any(opposed) {
+            return Err(GeometryError::UnresolvedTessellation(
+                "cylinder trim winding fails to align with a corner normal".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn flip_edges(
+    uv: &[[f64; 2]],
+    triangles: &mut [[usize; 3]],
+    metric: f64,
+    allowed: impl Fn([usize; 4]) -> bool,
+) {
     const MAX_SWEEPS: usize = 80;
     let points = uv.iter().map(|p| [p[0] * metric, p[1]]).collect::<Vec<_>>();
     let mut seen = HashMap::with_capacity(3 * triangles.len());
@@ -96,7 +149,7 @@ pub(super) fn improve(uv: &[[f64; 2]], triangles: &mut [[usize; 3]], metric: f64
                 let Some((other, d)) = seen.get(&(b, a)).copied() else {
                     continue;
                 };
-                if dirty[other] || !should_flip(&points, [a, b, c, d]) {
+                if dirty[other] || !should_flip(&points, [a, b, c, d]) || !allowed([a, b, c, d]) {
                     continue;
                 }
                 triangles[current] = [c, d, b];

@@ -2,7 +2,7 @@ use super::grid::Rect;
 use super::smooth::neighbour;
 use crate::brep::{
     period_lifted_uv, BrepEnvelope, CurveGeometry, Edge, EdgeGeometry, Face, GeometryError,
-    HalfEdge, Orientation, Surface, SurfaceGeometry,
+    HalfEdge, Loop, Orientation, Surface, SurfaceGeometry,
 };
 use crate::math::{Interval, Point3};
 use std::collections::BTreeSet;
@@ -102,6 +102,68 @@ pub(super) fn trim_loop_samples<'a>(
         ));
     }
     Ok(result)
+}
+
+pub(super) fn bounds_opening(brep: &BrepEnvelope, face: &Face) -> bool {
+    if let &[hole] = face.trim.holes.as_slice() {
+        if ring_halfedges(brep, hole).any(|h| opening_wall(brep, h).is_some()) {
+            return true;
+        }
+    } else if face.trim.holes.iter().any(|&hole| bounds_bore(brep, hole)) {
+        return true;
+    }
+    let mut first_wall = None;
+    for adjacent in ring_halfedges(brep, face.trim.outer).filter_map(|h| opening_wall(brep, h)) {
+        let wall = &brep.topology.faces[adjacent.face_ref as usize];
+        if adjacent.is_hole && wall.trim.holes.len() == 1 {
+            if first_wall.is_some_and(|id| id != wall.id) {
+                return true;
+            }
+            first_wall = Some(wall.id);
+        }
+    }
+    false
+}
+
+fn bounds_bore(brep: &BrepEnvelope, hole: u32) -> bool {
+    let mut border = ring_halfedges(brep, hole);
+    let Some(band) = border.next().and_then(|h| opening_wall(brep, h)) else {
+        return false;
+    };
+    !brep.topology.faces[band.face_ref as usize]
+        .trim
+        .holes
+        .is_empty()
+        && border.all(|h| twin_ring(brep, h) == Some(band.id))
+        && ring_halfedges(brep, band.id).all(|h| twin_ring(brep, h) == Some(hole))
+}
+
+fn ring_halfedges(brep: &BrepEnvelope, ring: u32) -> impl Iterator<Item = &HalfEdge> {
+    let start = brep.topology.loops[ring as usize].start_halfedge;
+    std::iter::successors(Some(start), move |&id| {
+        brep.topology.halfedges[id as usize]
+            .next
+            .filter(|&next| next != start)
+    })
+    .map(|id| &brep.topology.halfedges[id as usize])
+}
+
+fn twin_ring(brep: &BrepEnvelope, halfedge: &HalfEdge) -> Option<u32> {
+    brep.topology.halfedges[halfedge.twin? as usize].loop_ref
+}
+
+fn opening_wall<'a>(brep: &'a BrepEnvelope, halfedge: &HalfEdge) -> Option<&'a Loop> {
+    let twin = &brep.topology.halfedges[halfedge.twin? as usize];
+    let face = &brep.topology.faces[twin.face? as usize];
+    if twin.face == halfedge.face {
+        return None;
+    }
+    let ring = &brep.topology.loops[twin.loop_ref? as usize];
+    matches!(
+        brep.geometry.surface(face.surface),
+        Ok(SurfaceGeometry::Cylinder { .. })
+    )
+    .then_some(ring)
 }
 
 fn is_planar_cut(brep: &BrepEnvelope, face: &Face, edge: &Edge) -> bool {

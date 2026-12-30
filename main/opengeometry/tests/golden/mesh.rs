@@ -53,6 +53,14 @@ fn write_mesh(record: &mut Record, title: &str, mesh: &Tessellation) {
 }
 
 pub(crate) fn check_closed_meshes(body: &BrepEnvelope) {
+    check_meshes(body, false);
+}
+
+pub(super) fn check_corner_normals(body: &BrepEnvelope) {
+    check_meshes(body, true);
+}
+
+fn check_meshes(body: &BrepEnvelope, check_normals: bool) {
     use crate::kernel::{display_buffers, static_bucket};
     use std::collections::BTreeSet;
 
@@ -63,7 +71,8 @@ pub(crate) fn check_closed_meshes(body: &BrepEnvelope) {
         .map(|f| f.id)
         .collect::<BTreeSet<_>>();
     assert!(!faces.is_empty());
-    for deflection in [0.01, 0.05] {
+    let mut opposed = Vec::new();
+    for deflection in DEFLECTIONS {
         let mesh = tessellate(body, deflection, 2_000_000).unwrap();
         assert_eq!(
             mesh.triangle_face_ids
@@ -72,7 +81,13 @@ pub(crate) fn check_closed_meshes(body: &BrepEnvelope) {
                 .collect::<BTreeSet<_>>(),
             faces
         );
-        assert_closed_mesh(&mesh.positions, &mesh.indices, deflection);
+        assert_closed_mesh(
+            &mesh.positions,
+            &mesh.indices,
+            deflection,
+            &mesh.normals,
+            &mut opposed,
+        );
     }
     let bucket = static_bucket(body).unwrap();
     for level in [bucket, bucket / 2.0, bucket * 2.0] {
@@ -83,13 +98,29 @@ pub(crate) fn check_closed_meshes(body: &BrepEnvelope) {
             covered.insert(range[0]);
         }
         assert_eq!(covered, faces);
-        assert_closed_mesh(&buffers.positions, &buffers.indices, level);
+        assert_closed_mesh(
+            &buffers.positions,
+            &buffers.indices,
+            level,
+            &buffers.normals,
+            &mut opposed,
+        );
+    }
+    if check_normals {
+        assert!(opposed.is_empty(), "opposed corners by level {opposed:?}");
     }
 }
 
-fn assert_closed_mesh<T: Into<f64> + Copy>(positions: &[T], indices: &[u32], level: f64) {
+fn assert_closed_mesh<T: Into<f64> + Copy>(
+    positions: &[T],
+    indices: &[u32],
+    level: f64,
+    normals: &[f32],
+    opposed: &mut Vec<(f64, usize)>,
+) {
     use std::collections::{BTreeMap, BTreeSet};
 
+    let mut count = 0;
     let mut triangles = BTreeSet::new();
     let mut edges = BTreeMap::new();
     for triangle in indices.chunks_exact(3) {
@@ -106,6 +137,16 @@ fn assert_closed_mesh<T: Into<f64> + Copy>(positions: &[T], indices: &[u32], lev
             ab[0] * ac[1] - ab[1] * ac[0],
         ];
         assert!(cross.iter().all(|x| x.is_finite()) && cross != [0.0; 3]);
+        let length = cross.iter().map(|x| x * x).sum::<f64>().sqrt();
+        for &index in triangle {
+            let start = index as usize * 3;
+            let dot = (0..3)
+                .map(|i| cross[i] / length * f64::from(normals[start + i]))
+                .sum::<f64>();
+            if !dot.is_finite() || dot <= 0.0 {
+                count += 1;
+            }
+        }
         let mut points = corners.map(|p| p.map(|x| if x == 0.0 { 0 } else { x.to_bits() }));
         let [a, b, c] = points;
         points.sort_unstable();
@@ -116,6 +157,9 @@ fn assert_closed_mesh<T: Into<f64> + Copy>(positions: &[T], indices: &[u32], lev
             *uses += 1;
             *balance += if from < to { 1 } else { -1 };
         }
+    }
+    if count > 0 {
+        opposed.push((level, count));
     }
     let duplicates = indices.len() / 3 - triangles.len();
     let four_uses = edges.values().filter(|&&(uses, _)| uses == 4).count();
