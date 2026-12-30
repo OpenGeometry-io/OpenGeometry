@@ -45,6 +45,15 @@ licence) in order, all inside `main/`. Each build starts from an empty `dist/`, 
 from an earlier build stays. Running the stages out of order produces stale `pkg/` and
 bundle mismatches.
 
+For repeated local TypeScript edits, run `npm --prefix main run build:dev`. It checks the Rust
+sources, manifests, lockfiles, toolchain, Cargo configuration, build flags and generated
+kernel files before reusing the local WASM output. It then rebuilds `dist/` from
+scratch. A Rust input change or missing generated file reruns wasm-pack. Concurrent
+development builds fail while
+the first holds `main/opengeometry/target/.dev-build-lock`. If a terminated process leaves
+that directory behind, remove the lock directory and rerun the command. Use
+`npm run build` for release verification.
+
 ## Running the example app
 
 ```bash
