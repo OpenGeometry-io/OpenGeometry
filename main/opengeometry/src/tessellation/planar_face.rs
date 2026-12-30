@@ -151,7 +151,10 @@ fn flip_collinear_ears(triangles: &mut [usize], points: &[Point3], normal: Point
             normal,
         )
     };
-    for t in 0..triangles.len() / 3 {
+    let mut waiting = std::collections::BTreeMap::new();
+    let mut ready = Vec::new();
+    let mut initial = 0..triangles.len() / 3;
+    while let Some(t) = initial.next().or_else(|| ready.pop()) {
         let tri = [triangles[3 * t], triangles[3 * t + 1], triangles[3 * t + 2]];
         let lengths =
             [0, 1, 2].map(|k| norm(sub(points[tri[(k + 2) % 3]], points[tri[(k + 1) % 3]])));
@@ -170,9 +173,18 @@ fn flip_collinear_ears(triangles: &mut [usize], points: &[Point3], normal: Point
             continue;
         };
         let side = twice([a, c, d]);
+        if side.abs() <= tolerance * lengths[k] {
+            waiting.insert((a, c), t);
+            continue;
+        }
         if twice([a, b, d]) * side > 0.0 && twice([b, c, d]) * side > 0.0 {
             triangles[3 * t..3 * t + 3].copy_from_slice(&[a, b, d]);
             triangles[3 * u..3 * u + 3].copy_from_slice(&[b, c, d]);
+            for chord in [(a, b), (b, c)] {
+                if let Some(ear) = waiting.remove(&chord) {
+                    ready.push(ear);
+                }
+            }
         }
     }
 }

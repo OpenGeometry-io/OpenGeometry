@@ -81,12 +81,19 @@ fn oblique_round() -> BatchBuilt {
 
 const ORDERED: [BatchEntry; 1] = [("staged.mixed-curved-openings", "mixed-curved-cut", mixed)];
 
+const OVERLAPPING: BatchEntry = (
+    "staged.overlapping-planar-cutters",
+    "mixed-overlap",
+    overlapping,
+);
+const OBLIQUE_ROUND: BatchEntry = (
+    "staged.oblique-cylinder-stage",
+    "mixed-oblique-round",
+    oblique_round,
+);
+
 const ENTRIES: [BatchEntry; 6] = [
-    (
-        "staged.overlapping-planar-cutters",
-        "mixed-overlap",
-        overlapping,
-    ),
+    OVERLAPPING,
     (
         "staged.oblique-planar-stage",
         "mixed-oblique-planar",
@@ -103,15 +110,31 @@ const ENTRIES: [BatchEntry; 6] = [
         pitched_planar,
     ),
     ("staged.skew-planar-stage", "mixed-skew", skew_planar),
-    (
-        "staged.oblique-cylinder-stage",
-        "mixed-oblique-round",
-        oblique_round,
-    ),
+    OBLIQUE_ROUND,
 ];
 
 pub(crate) fn cases() -> Vec<Case> {
     let mut cases = both_orders(&ORDERED);
     cases.extend(batch_table(&ENTRIES));
     cases
+}
+
+#[test]
+fn mixed_openings_forward_keep_closed_meshes() {
+    crate::batch_case::check_closed_batch(ORDERED[0], false);
+}
+
+#[test]
+fn mixed_openings_reverse_keep_closed_meshes() {
+    crate::batch_case::check_closed_batch(ORDERED[0], true);
+}
+
+#[test]
+fn overlapping_planar_cutters_keep_closed_meshes() {
+    crate::batch_case::check_closed_batch(OVERLAPPING, false);
+}
+
+#[test]
+fn oblique_cylinder_stage_keep_closed_meshes() {
+    crate::batch_case::check_closed_batch(OBLIQUE_ROUND, false);
 }
