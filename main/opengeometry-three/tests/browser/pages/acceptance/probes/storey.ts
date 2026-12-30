@@ -150,7 +150,7 @@ async function renderStorey(
   const graphicsStart = performance.now();
   const coverage = diagnostic ? diagnosticCoverage(page.renderer) : undefined;
   const diagnosticGraphicsMs = diagnostic ? performance.now() - graphicsStart : undefined;
-  const representativePick = diagnostic ? diagnosticPick(camera) : undefined;
+  const representativePick = diagnosticPick(camera);
   const geometryCount = page.renderer.info.memory.geometries;
   return { renderMs, buildAndRenderMs, renderFlushes, geometryCount, failed: failed.length,
     firstSubmission, secondSubmission, settlementMs, buildAndSecondSubmitMs, graphicsBackend,
