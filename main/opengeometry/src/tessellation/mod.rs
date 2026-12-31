@@ -1,6 +1,7 @@
 mod area_bound;
 #[cfg(test)]
 mod cache;
+mod corner_normals;
 mod curved_face;
 mod deviation;
 pub mod display;

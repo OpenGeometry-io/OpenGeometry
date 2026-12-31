@@ -39,6 +39,9 @@ All notable changes to the `opengeometry` package are in this file. The format f
 
 ### Fixed
 
+- Planar faces that meet in one corner over smooth edges get one shared normal there. With four
+  or more faces each face had another normal, and a faceted curved surface showed light and dark
+  facets. Each face counts by its angle at the corner, and a sharp edge divides the faces.
 - A union, intersection or subtraction of two flat-faced solids with parallel faces a few
   nanometres apart gives a closed solid. It failed with an open boundary, a nonmanifold edge or a
   coverage gap. One distance, a quarter of the geometric accuracy, now decides both that two faces

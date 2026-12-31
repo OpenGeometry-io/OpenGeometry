@@ -1,3 +1,4 @@
+use super::corner_normals::CornerNormals;
 use super::curved_face::curved_face;
 use super::deviation::edge_count;
 use super::edges::{sample_edge, synchronize_edge_samples};
@@ -86,8 +87,10 @@ pub fn tessellate_with_smooth_angle(
         samples.push(sample_edge(brep, id as u32, n)?);
     }
     let mut mesh = Tessellation::new(brep.revision, deflection);
-    mesh.smooth_edges = smooth_edges(brep, &samples, smooth_angle)?;
-    add_face_triangles(brep, &grids, &samples, error, &mut mesh, max_triangles)?;
+    let smooth = smooth_edges(brep, &samples, smooth_angle)?;
+    let mut corners = CornerNormals::new(brep, &samples, &smooth);
+    add_face_triangles(&mut corners, &grids, error, &mut mesh, max_triangles)?;
+    mesh.smooth_edges = smooth;
     add_edge_outlines(brep, samples, &mut mesh);
     Ok(mesh)
 }
@@ -140,13 +143,13 @@ pub(super) fn coordinate_magnitude(brep: &BrepEnvelope) -> Result<f64, GeometryE
 }
 
 fn add_face_triangles(
-    brep: &BrepEnvelope,
+    corners: &mut CornerNormals,
     grids: &[Option<(Option<Rect>, [usize; 2])>],
-    samples: &[Vec<Point3>],
     error: f64,
     mesh: &mut Tessellation,
     max_triangles: usize,
 ) -> Result<(), GeometryError> {
+    let (brep, samples) = (corners.brep, corners.samples);
     for (face, grid) in brep.topology.faces.iter().zip(grids) {
         let before = mesh.triangle_face_ids.len();
         match grid {
@@ -165,7 +168,7 @@ fn add_face_triangles(
                 mesh,
                 max_triangles,
             )?,
-            None => planar_face(brep, face, samples, mesh, max_triangles)?,
+            None => planar_face(corners, face, mesh, max_triangles)?,
         }
         if mesh.triangle_face_ids.len() == before {
             return Err(GeometryError::UnresolvedTessellation(format!(
