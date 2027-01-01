@@ -1,9 +1,9 @@
 use super::{
     arcs, assert_clearance, assert_exact, corners, has_corner, single, variable, with_hole,
 };
-use crate::geom2d::boolean2d::distance_to_segment;
 use crate::geom2d::curved_boolean2d::winding;
 use crate::geom2d::offset::OffsetError;
+use crate::geom2d::poly2d::distance_to_segment;
 use crate::geom2d::poly2d::Pt2;
 use crate::geom2d::tests::{curve_area, curve_ring_area, p, DEFAULT_EPS};
 use std::f64::consts::FRAC_PI_4;

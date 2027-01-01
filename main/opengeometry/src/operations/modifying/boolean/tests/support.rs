@@ -1,5 +1,5 @@
-use crate::brep::{Accuracy, BrepEnvelope, Frame3};
-use crate::math::{cross, dot, Point3};
+use crate::brep::{Accuracy, BrepEnvelope, Frame3, Orientation, SurfaceGeometry};
+use crate::math::{add, cross, dot, norm, scale, sub, Point3};
 use crate::operations::modifying::boolean::dispatch::boolean_brep_with_handlers;
 use crate::operations::modifying::boolean::types::BooleanOp;
 use crate::primitives;
@@ -50,6 +50,41 @@ pub(super) fn cylinder(id: &str, origin_z: f64, height: f64, reverse: bool) -> B
         },
     )
     .unwrap()
+}
+
+pub(super) fn ring_against_normal(brep: &BrepEnvelope) -> Option<String> {
+    let topology = &brep.topology;
+    topology.faces.iter().find_map(|face| {
+        let SurfaceGeometry::Plane { frame } = brep.geometry.surface(face.surface).unwrap() else {
+            return None;
+        };
+        let sense = if face.sense == Orientation::Forward {
+            1.0
+        } else {
+            -1.0
+        };
+        let rings = std::iter::once((face.trim.outer, sense))
+            .chain(face.trim.holes.iter().map(|&hole| (hole, -sense)));
+        rings.into_iter().find_map(|(ring, turn)| {
+            let start = topology.loops[ring as usize].start_halfedge;
+            let mut points = Vec::new();
+            let mut index = start;
+            loop {
+                let halfedge = &topology.halfedges[index as usize];
+                points.push(topology.vertices[halfedge.from as usize].position);
+                index = halfedge.next.unwrap();
+                if index == start {
+                    break;
+                }
+            }
+            let area = points.windows(2).fold([0.0; 3], |sum, pair| {
+                add(sum, cross(sub(pair[0], points[0]), sub(pair[1], points[0])))
+            });
+            let agreement = dot(area, scale(frame.z, turn)) / norm(area);
+            (agreement.is_nan() || agreement < 1.0 - 1.0e-6)
+                .then(|| format!("face {}: agreement {agreement}, {points:?}", face.key))
+        })
+    })
 }
 
 pub(super) fn volume(brep: &BrepEnvelope) -> f64 {

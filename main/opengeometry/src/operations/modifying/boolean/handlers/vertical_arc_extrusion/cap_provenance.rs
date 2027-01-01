@@ -1,10 +1,10 @@
 use super::facets::Facets;
-use super::section::{area, coverage, face_region, nearest_points};
+use super::section::{coverage, face_region, nearest_points};
 use crate::brep::{
     BrepEnvelope, FaceProvenance, FaceRole, FaceSource, Frame3, GeometryError, GeometryQuality,
     Shell, SolidRegion, Surface, SurfaceGeometry,
 };
-use crate::geom2d::{intersections, probe_reach, winding, CurveRegion2, Pt2};
+use crate::geom2d::{intersections, probe_reach, ring_area, winding, CurveRegion2, Pt2};
 use crate::math::{dot, Point3};
 use crate::operations::modifying::boolean::assembly::{
     analytic_face_mappings, assign_shell_faces, enclosing_solid,
@@ -257,11 +257,11 @@ fn signed_shell_volume(facets: &Facets, faces: &[u32]) -> Result<f64, GeometryEr
             continue;
         }
         let region = face_region(&facets.builder.brep, face, facets.base)?;
-        let cap_area = area(&region.outer).abs()
+        let cap_area = ring_area(&region.outer).abs()
             - region
                 .holes
                 .iter()
-                .map(|hole| area(hole).abs())
+                .map(|hole| ring_area(hole).abs())
                 .sum::<f64>();
         if !cap_area.is_finite() || cap_area <= facets.accuracy.geometric.powi(2) {
             return Err(coverage());

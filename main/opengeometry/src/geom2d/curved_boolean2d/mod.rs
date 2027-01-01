@@ -1,9 +1,10 @@
 mod edge;
 
-pub(crate) use edge::{intersections, reversed_ring, CurveEdge2, CurveRegion2};
+pub(crate) use edge::{intersections, reversed_ring, ring_area, CurveEdge2, CurveRegion2};
 
-use super::boolean2d::{KeyMap, PlanarBooleanOp, VertexWeld};
+use super::boolean2d::PlanarBooleanOp;
 use super::poly2d::Pt2;
+use super::shared_vertices::{KeyMap, VertexWeld};
 use crate::brep::GeometryError;
 use edge::{
     add, canonicalize_ring, compare_points, cross, distance, dot, intersections_into, p, scale,
@@ -122,10 +123,6 @@ fn validate_ring(
         return unresolved("Curved Boolean ring has degenerate or incorrect winding");
     }
     Ok(())
-}
-
-fn ring_area(ring: &[CurveEdge2]) -> f64 {
-    ring.iter().map(CurveEdge2::twice_area).sum::<f64>() * 0.5
 }
 
 pub(super) fn region_bounds(regions: &[CurveRegion2], eps: f64) -> Boxes {

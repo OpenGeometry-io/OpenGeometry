@@ -52,8 +52,6 @@ It is the geometry engine, not a CAD application: you build the product, OpenGeo
 | **Education and geometry tools** | Teaching solids, booleans and B-rep in a browser tab | Open source, runs client-side, the B-rep of every body is readable |
 | **Server-side generation** | A Node.js service that makes STEP files from parameters | The same API in Node, with inline tessellation and no browser |
 
-Floorkit, a toolkit for building design, is one application built on OpenGeometry.
-
 ## Features
 
 | Area | What 3.0 has |

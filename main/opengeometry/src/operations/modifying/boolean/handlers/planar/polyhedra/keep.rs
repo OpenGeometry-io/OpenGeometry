@@ -1,9 +1,9 @@
 use crate::brep::{FaceRole, Frame3, GeometryError};
 use crate::geom2d::{signed_area2, Pt2, RingRegion};
-use crate::math::scale;
+use crate::math::{scale, Point3};
 use crate::operations::modifying::boolean::handlers::planar::facets::coverage;
 use crate::operations::modifying::boolean::types::BooleanOp;
-use crate::query::PointClassification;
+use crate::query::{Classifier, PlaneSide, PointClassification};
 use std::cell::Cell;
 
 pub(super) struct Keeper {
@@ -19,53 +19,36 @@ impl Keeper {
         }
     }
 
-    pub(super) fn probe_side(&self) -> f64 {
-        boundary_probe_side(self.operation)
+    pub(super) fn host_side(&self) -> PlaneSide {
+        if self.operation == BooleanOp::Union {
+            PlaneSide::Above
+        } else {
+            PlaneSide::Below
+        }
     }
 
-    pub(super) fn host(&self, place: PointClassification) -> Option<bool> {
-        self.note(place);
-        host_keeps(self.operation, place)
+    pub(super) fn host(&self, inside: bool) -> bool {
+        inside == (self.operation == BooleanOp::Intersection)
     }
 
-    pub(super) fn cutter(&self, place: PointClassification) -> Option<bool> {
-        self.note(place);
-        cutter_keeps(self.operation, place)
+    pub(super) fn cutter(&self, [below, above]: [bool; 2]) -> bool {
+        if self.operation == BooleanOp::Union {
+            !below && !above
+        } else {
+            below && above
+        }
     }
 
     pub(super) fn shares_volume_or_face(&self) -> bool {
         self.shared.get()
     }
 
-    fn note(&self, place: PointClassification) {
-        if place == PointClassification::Inside {
-            self.shared.set(true);
+    pub(super) fn note_overlap(&self, on_face: bool, other: &Classifier, position: Point3) {
+        if !self.shared.get() {
+            self.shared.set(
+                on_face || matches!(other.classify(position), Ok(PointClassification::Inside)),
+            );
         }
-    }
-}
-
-fn host_keeps(operation: BooleanOp, place: PointClassification) -> Option<bool> {
-    match place {
-        PointClassification::Outside => Some(operation != BooleanOp::Intersection),
-        PointClassification::Inside => Some(operation == BooleanOp::Intersection),
-        PointClassification::Boundary | PointClassification::Unknown => None,
-    }
-}
-
-fn boundary_probe_side(operation: BooleanOp) -> f64 {
-    if operation == BooleanOp::Union {
-        -1.0
-    } else {
-        1.0
-    }
-}
-
-fn cutter_keeps(operation: BooleanOp, place: PointClassification) -> Option<bool> {
-    match place {
-        PointClassification::Inside => Some(operation != BooleanOp::Union),
-        PointClassification::Outside => Some(operation == BooleanOp::Union),
-        PointClassification::Boundary => Some(operation == BooleanOp::Subtraction),
-        PointClassification::Unknown => None,
     }
 }
 

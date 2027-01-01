@@ -159,6 +159,8 @@ fn wide_opening() -> BatchBuilt {
     Ok((host, cutters))
 }
 
+const ARC_HOST: BatchEntry = ("vertical-arc.arc-host", "arc-cut-batch", arc_host);
+
 const ENTRIES: [BatchEntry; 13] = [
     ("planar.two-cuboids", "two", two_cuboids),
     ("planar.ten-flush-openings", "batch", ten_openings),
@@ -171,7 +173,7 @@ const ENTRIES: [BatchEntry; 13] = [
     ("planar.fifty-openings", "result", fifty_openings),
     ("prismatic.single-round", "single-round", single_round),
     ("prismatic.arched", "arched-batch", arched),
-    ("vertical-arc.arc-host", "arc-cut-batch", arc_host),
+    ARC_HOST,
     ("vertical-arc.wide-opening", "wide-cut", wide_opening),
 ];
 
@@ -186,4 +188,9 @@ pub(crate) fn cases() -> Vec<Case> {
     let mut cases = batch_table(&ENTRIES);
     cases.extend(both_orders(&ORDERED));
     cases
+}
+
+#[test]
+fn arc_host_batch_keeps_closed_meshes() {
+    crate::batch_case::check_closed_batch(ARC_HOST, false);
 }

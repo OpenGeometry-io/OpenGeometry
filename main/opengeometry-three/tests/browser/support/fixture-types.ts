@@ -56,6 +56,9 @@ export type AcceptanceResult = {
 };
 
 export type StoreyResult = {
+  backend: string;
+  graphicsBackend: string;
+  camera: { position: number[]; fov: number; near: number; far: number; width: number; height: number };
   walls: number;
   uniqueWalls: number;
   openingsPerWall: { min: number; max: number };
@@ -65,6 +68,14 @@ export type StoreyResult = {
   geometryCount: number;
   renderMs: number;
   buildAndRenderMs: number;
+  firstSubmission: { triangles: number; calls: number };
+  secondSubmission: { triangles: number; calls: number };
+  settlementMs: number;
+  buildAndSecondSubmitMs: number;
+  diagnosticGraphicsMs: number | undefined;
+  coverage: { occupied: number; hash: number; bounds: { left: number; bottom: number; right: number; top: number } }
+    | undefined;
+  representativePick: { ogId: string; shapeRevision: number; faceId?: number; edgeId?: number } | undefined;
   failed: number;
 };
 

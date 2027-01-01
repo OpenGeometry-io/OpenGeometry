@@ -13,6 +13,9 @@ import { worldUnitsPerPixel } from './screen-metrics';
 type Tiers = { temporary: number | undefined; own: number | undefined; global: number | undefined };
 type SeenCamera = { camera: THREE.Camera; height: number };
 type ShapeTarget = { target: number; body: Body };
+type SceneHook = {
+  hook: THREE.Scene['onBeforeRender']; original: unknown; bodies: Set<Body>; applied: Map<string, number>;
+};
 type TemporaryTarget = { deflection: number };
 type PassInputs = { revision: bigint; flushed: bigint; moving: boolean; displayed: number; groups: number[] };
 
@@ -31,6 +34,8 @@ export type LodState = {
   shapes: Map<string, ShapeLod>;
   camera: Float64Array;
   frames: WeakMap<THREE.WebGLRenderer, number>;
+  sceneHooks: WeakMap<THREE.Scene, SceneHook>;
+  bodyScenes: WeakMap<Body, WeakRef<THREE.Scene>>;
   bufferSize: THREE.Vector2;
   initialised: boolean;
   lastMotion: number;
@@ -39,6 +44,8 @@ export type LodState = {
   lastSeen?: SeenCamera;
   temporaries: TemporaryTarget[];
   stale: boolean;
+  previewGenerations: Map<string, number>;
+  queuedPreviews: Set<string>;
   evaluated?: PassInputs;
   drawn: Set<Body>;
   walked: WeakMap<Body, number>;
@@ -47,8 +54,11 @@ export type LodState = {
 
 export function createLodState(refresh: () => void): LodState {
   return {
-    shapes: new Map(), camera: new Float64Array(33), frames: new WeakMap(), bufferSize: new THREE.Vector2(),
-    initialised: false, lastMotion: -Infinity, lastSchedule: -Infinity, temporaries: [], stale: true, drawn: new Set(),
+    shapes: new Map(), camera: new Float64Array(33), frames: new WeakMap(), sceneHooks: new WeakMap(),
+    bodyScenes: new WeakMap(),
+    bufferSize: new THREE.Vector2(),
+    initialised: false, lastMotion: -Infinity, lastSchedule: -Infinity, temporaries: [], stale: true,
+    previewGenerations: new Map(), queuedPreviews: new Set(), drawn: new Set(),
     walked: new WeakMap(), refresh,
   };
 }

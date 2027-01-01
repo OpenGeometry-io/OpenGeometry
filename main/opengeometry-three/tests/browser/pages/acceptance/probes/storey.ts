@@ -3,12 +3,14 @@ import {
   OpenGeometry, SystemAssembly, Wire, Solid,
   OG_PRIMITIVE_RECTANGLE, OG_PRIMITIVE_CUBOID, OG_OPERATION_EXTRUDE, OG_OPERATION_SUBTRACT, OG_TRANSFORM_TRANSLATE,
 } from '../../../../../../dist/index.js';
-import { flushCount } from '../../../../../../dist/testing.js';
+import { activeBackend, flushCount } from '../../../../../../dist/testing.js';
 import type { StoreyPerformance, StoreyResult } from '../../../support/fixture-types';
 import { required } from '../../../support/test-page';
 import type { AcceptancePage } from '../../acceptance-probes';
 
-type StoreyRender = Pick<StoreyResult, 'renderMs' | 'buildAndRenderMs' | 'renderFlushes' | 'geometryCount' | 'failed'>;
+type StoreyRender = Pick<StoreyResult, 'renderMs' | 'buildAndRenderMs' | 'renderFlushes' | 'geometryCount'
+  | 'failed' | 'firstSubmission' | 'secondSubmission' | 'settlementMs' | 'buildAndSecondSubmitMs'
+  | 'graphicsBackend' | 'diagnosticGraphicsMs' | 'coverage' | 'representativePick' | 'camera'>;
 
 const WALLS = 200;
 const RAIL_INSTANCES = 1000;
@@ -88,6 +90,40 @@ function storeyCamera(bodies: Solid[]): THREE.PerspectiveCamera {
   return camera;
 }
 
+function diagnosticCoverage(renderer: THREE.WebGLRenderer): NonNullable<StoreyResult['coverage']> {
+  const gl = renderer.getContext();
+  const { width, height } = gl.canvas;
+  const pixels = new Uint8Array(width * height * 4);
+  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  let occupied = 0;
+  let hash = 2166136261;
+  const bounds = { left: width, bottom: height, right: -1, top: -1 };
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    hash = Math.imul(hash ^ (pixels[offset] ?? 0), 16777619) >>> 0;
+    const colored = pixels[offset] !== 247 || pixels[offset + 1] !== 248 || pixels[offset + 2] !== 251;
+    if (!colored) continue;
+    const pixel = offset / 4;
+    const x = pixel % width;
+    const y = Math.floor(pixel / width);
+    occupied += 1;
+    bounds.left = Math.min(bounds.left, x);
+    bounds.right = Math.max(bounds.right, x);
+    bounds.bottom = Math.min(bounds.bottom, y);
+    bounds.top = Math.max(bounds.top, y);
+  }
+  return { occupied, hash, bounds };
+}
+
+function diagnosticPick(camera: THREE.PerspectiveCamera): StoreyResult['representativePick'] {
+  const wall = storeyData?.bodies[0];
+  if (!wall) return undefined;
+  const bounds = required(wall.getBounds(), 'first wall bounds');
+  const point = new THREE.Vector3((bounds[0] + bounds[3]) / 2, bounds[4] - 0.1, (bounds[2] + bounds[5]) / 2);
+  const direction = point.sub(camera.position).normalize();
+  const hit = new THREE.Raycaster(camera.position, direction).intersectObject(wall.surface)[0];
+  return hit ? OpenGeometry.resolveHit(hit) : undefined;
+}
+
 async function renderStorey(
   page: AcceptancePage, camera: THREE.PerspectiveCamera, buildStart: number,
 ): Promise<StoreyRender> {
@@ -98,10 +134,27 @@ async function renderStorey(
   const renderMs = afterRender - beforeRender;
   const buildAndRenderMs = afterRender - buildStart;
   const renderFlushes = flushCount() - beforeRenderFlush;
+  const firstSubmission = { triangles: page.renderer.info.render.triangles, calls: page.renderer.info.render.calls };
+  const graphics = page.renderer.getContext();
+  const extension = graphics.getExtension('WEBGL_debug_renderer_info');
+  const graphicsBackend = String(graphics.getParameter(extension?.UNMASKED_RENDERER_WEBGL ?? graphics.RENDERER));
+  const cameraInfo = { position: camera.position.toArray(), fov: camera.fov, near: camera.near, far: camera.far,
+    width: graphics.drawingBufferWidth, height: graphics.drawingBufferHeight };
+  const settlementStart = performance.now();
   const { failed } = await OpenGeometry.settled();
+  const settlementMs = performance.now() - settlementStart;
   page.renderer.render(page.scene, camera);
+  const secondSubmission = { triangles: page.renderer.info.render.triangles, calls: page.renderer.info.render.calls };
+  const buildAndSecondSubmitMs = performance.now() - buildStart;
+  const diagnostic = new URLSearchParams(location.search).has('diagnosticReadback');
+  const graphicsStart = performance.now();
+  const coverage = diagnostic ? diagnosticCoverage(page.renderer) : undefined;
+  const diagnosticGraphicsMs = diagnostic ? performance.now() - graphicsStart : undefined;
+  const representativePick = diagnosticPick(camera);
   const geometryCount = page.renderer.info.memory.geometries;
-  return { renderMs, buildAndRenderMs, renderFlushes, geometryCount, failed: failed.length };
+  return { renderMs, buildAndRenderMs, renderFlushes, geometryCount, failed: failed.length,
+    firstSubmission, secondSubmission, settlementMs, buildAndSecondSubmitMs, graphicsBackend,
+    diagnosticGraphicsMs, coverage, representativePick, camera: cameraInfo };
 }
 
 export async function buildStorey(page: AcceptancePage): Promise<StoreyResult> {
@@ -116,7 +169,8 @@ export async function buildStorey(page: AcceptancePage): Promise<StoreyResult> {
   const rendered = await renderStorey(page, storeyCamera(storeyData.bodies), buildStart);
   return {
     walls: walls.length, uniqueWalls: walls.filter((wall) => wall.getInstanceCount() === 1).length,
-    openingsPerWall: openingRange(walls), instances: rails.length, flushCount: flushCount(), ...rendered,
+    openingsPerWall: openingRange(walls), instances: rails.length, flushCount: flushCount(),
+    backend: activeBackend(), ...rendered,
   };
 }
 

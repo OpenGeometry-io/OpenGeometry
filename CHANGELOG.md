@@ -42,6 +42,38 @@ All notable changes to the `opengeometry` package are in this file. The format f
 - Subtracting boxes that touch along full faces, in a pair, a row or a 2 × 2 grid, from a prism
   that is not a cuboid, or a box from a solid with a flat face split in two coplanar parts, no
   longer fails with "layered planar cap has no source face".
+- Planar faces that meet in one corner over smooth edges get one shared normal there. With four
+  or more faces each face had another normal, and a faceted curved surface showed light and dark
+  facets. Each face counts by its angle at the corner, and a sharp edge divides the faces.
+- A union, intersection or subtraction of two flat-faced solids with parallel faces a few
+  nanometres apart gives a closed solid. It failed with an open boundary, a nonmanifold edge or a
+  coverage gap. One distance, a quarter of the geometric accuracy, now decides both that two faces
+  are in one plane and that two points are one point.
+- `offsetPolylineRegions` with a closed path 1 km or more from the origin no longer gives a
+  winding error for a small shape. The area of an outline with lines and arcs is measured from
+  its own first corner, not from the origin of the world.
+- A box cut of a flat-faced solid that was almost square to the box, such as a slab with one
+  corner 0.00005 mm off, threw `UnresolvedIntersection`. So did a cut of a square solid with two
+  of its own edges closer together than the tolerance. Both cuts now give a solid. A box that
+  only touches such a solid, or is flush with one of its faces, can still be refused.
+- A union, intersection or subtraction of two flat shapes failed with an open boundary when an
+  edge of one passed within a few micrometres of a corner of the other. It now gives the regions,
+  or none when the shapes only touch.
+- A union, intersection or subtraction of two flat shapes whose edges lie within the tolerance of
+  each other, while a corner is further apart, failed with an open boundary. When every corner was
+  further apart, the result could hold the shape twice. Both now give the regions once, such as
+  for a rectangle and a copy with one corner 0.0008 mm off in each direction.
+- A thin rest of one flat operation, a few thousandths of a millimetre wide, could fail with an
+  open boundary in the next operation, such as when `A` minus `B` was joined with `B` again. It
+  now gives the regions.
+- `planOutline` and `polyhedronPlanOutline` failed with an open boundary for a solid with two
+  parts over each other whose edges lie within the tolerance in plan, while a corner is further
+  apart. They now give the outline. The sections of `sectionAtHeight` and of a cut between solids
+  with flat faces use the same repair.
+- `booleanRegions2D` no longer fails when outlines with near edges are combined one after the
+  other: a gap narrower than the rounding of the coordinates no longer leaves the boundary open,
+  corners within the tolerance are joined only where no other corner lies between them, and small
+  areas far from the origin keep their sign.
 
 ## [3.1.0] - 2026-12-09
 
