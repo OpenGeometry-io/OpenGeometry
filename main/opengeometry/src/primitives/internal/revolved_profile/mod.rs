@@ -1,5 +1,4 @@
-mod partial;
-pub use partial::partially_revolved_profile;
+pub(super) mod partial;
 
 use crate::brep::{
     boundary, plane_boundary, unit, uv_line, Accuracy, BrepEnvelope, Builder, CurveGeometry,

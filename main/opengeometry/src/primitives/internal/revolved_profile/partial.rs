@@ -1,4 +1,6 @@
-use super::{check_axis_contact, generator, revolved_profile, stations, Generator, Lateral};
+use super::{
+    check_axis_contact, generator, revolved_profile, stations, Generator, Lateral, Station,
+};
 use crate::brep::{
     boundary, plane_boundary, unit, uv_line, Accuracy, BrepEnvelope, Builder, CurveGeometry,
     EdgeGeometry, Frame3, GeometryError, Orientation, Surface, SurfaceGeometry, Use,
@@ -15,10 +17,12 @@ struct Ends {
     collapsed: bool,
 }
 
+type Meridian = ([u32; 2], bool);
+
 pub fn partially_revolved_profile(
     id: String,
     frame: Frame3,
-    mut edges: Vec<ProfileEdge>,
+    edges: Vec<ProfileEdge>,
     angle: f64,
     accuracy: Accuracy,
 ) -> Result<BrepEnvelope, GeometryError> {
@@ -33,12 +37,68 @@ pub fn partially_revolved_profile(
         return revolved_profile(id, frame, edges, accuracy);
     }
     let g = accuracy.geometric;
+    let (edges, keys) = oriented(edges, g)?;
+    let stations = stations(&edges, g)?;
+    check_separation(&stations, &edges, angle, g)?;
+    let count = edges.len();
+    let generators = (0..count)
+        .map(|i| {
+            generator(
+                frame,
+                &edges[i],
+                [stations[i], stations[(i + 1) % count]],
+                g,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    check_axis_contact(&stations, &generators)?;
+    let frames = [frame, rotated(frame, frame, angle)];
+    let mut b = Builder::new(id, accuracy)?;
+    let ends = add_ends(&mut b, frames, &stations, &generators, angle)?;
+    let meridians = add_meridians(&mut b, frame, &stations, &generators, angle)?;
+    for (i, generator) in generators.iter().enumerate() {
+        let next = (i + 1) % count;
+        let pair = [ends[i], ends[next]];
+        let key = format!("edge-{}", keys[i]);
+        match generator {
+            Generator::Axis => {}
+            Generator::Plane => {
+                let rims = [stations[i], stations[next]];
+                add_sector_face(&mut b, frame, &key, rims, pair, meridians[i].0)?
+            }
+            Generator::Lateral(lateral) => {
+                add_lateral(&mut b, &key, lateral, pair, meridians[i].0, angle)?
+            }
+        }
+    }
+    let extent = cap_extent(&edges, g);
+    for side in 0..2 {
+        add_cap(&mut b, frames, side, &ends, &meridians, extent)?;
+    }
+    b.finish_solid()
+}
+
+fn oriented(
+    edges: Vec<ProfileEdge>,
+    g: f64,
+) -> Result<(Vec<ProfileEdge>, Vec<usize>), GeometryError> {
     let mut keys = (0..edges.len()).collect::<Vec<_>>();
     if validate_arc_profile_loop(&edges, g)? < 0.0 {
-        edges = edges.iter().rev().map(ProfileEdge::reversed).collect();
         keys.reverse();
+        return Ok((
+            edges.iter().rev().map(ProfileEdge::reversed).collect(),
+            keys,
+        ));
     }
-    let stations = stations(&edges, g)?;
+    Ok((edges, keys))
+}
+
+fn check_separation(
+    stations: &[Station],
+    edges: &[ProfileEdge],
+    angle: f64,
+    g: f64,
+) -> Result<(), GeometryError> {
     let mut radius = stations
         .iter()
         .filter(|station| station.r > 0.0)
@@ -55,21 +115,19 @@ pub fn partially_revolved_profile(
             "partial revolve cap separation is below geometric accuracy".into(),
         ));
     }
-    let count = edges.len();
-    let generators = (0..count)
-        .map(|i| {
-            generator(
-                frame,
-                &edges[i],
-                [stations[i], stations[(i + 1) % count]],
-                g,
-            )
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    check_axis_contact(&stations, &generators)?;
-    let end_frame = rotated(frame, frame, angle);
-    let mut b = Builder::new(id, accuracy)?;
-    let ends = stations
+    Ok(())
+}
+
+fn add_ends(
+    b: &mut Builder,
+    frames: [Frame3; 2],
+    stations: &[Station],
+    generators: &[Generator],
+    angle: f64,
+) -> Result<Vec<Ends>, GeometryError> {
+    let [frame, end_frame] = frames;
+    let count = stations.len();
+    stations
         .iter()
         .enumerate()
         .map(|(i, station)| {
@@ -79,29 +137,38 @@ pub fn partially_revolved_profile(
                     || matches!(generators[(i + count - 1) % count], Generator::Lateral(_));
                 let ring = lateral
                     .then(|| b.edge_geometry(EdgeGeometry::Collapsed { vertex: start }, true));
-                Ok(Ends {
+                return Ok(Ends {
                     vertices: [start, start],
                     ring,
                     collapsed: true,
-                })
-            } else {
-                let end = b.vertex(end_frame.point([station.r, 0.0, station.z]));
-                let circle = CurveGeometry::Circle {
-                    frame: Frame3 {
-                        origin: frame.point([0.0, 0.0, station.z]),
-                        ..frame
-                    },
-                    radius: station.r,
-                };
-                let ring = b.edge(circle, Interval::new(0.0, angle)?, false);
-                Ok(Ends {
-                    vertices: [start, end],
-                    ring: Some(ring),
-                    collapsed: false,
-                })
+                });
             }
+            let end = b.vertex(end_frame.point([station.r, 0.0, station.z]));
+            let circle = CurveGeometry::Circle {
+                frame: Frame3 {
+                    origin: frame.point([0.0, 0.0, station.z]),
+                    ..frame
+                },
+                radius: station.r,
+            };
+            let ring = b.edge(circle, Interval::new(0.0, angle)?, false);
+            Ok(Ends {
+                vertices: [start, end],
+                ring: Some(ring),
+                collapsed: false,
+            })
         })
-        .collect::<Result<Vec<_>, GeometryError>>()?;
+        .collect()
+}
+
+fn add_meridians(
+    b: &mut Builder,
+    frame: Frame3,
+    stations: &[Station],
+    generators: &[Generator],
+    angle: f64,
+) -> Result<Vec<Meridian>, GeometryError> {
+    let count = stations.len();
     let mut meridians = Vec::with_capacity(count);
     for (i, generator) in generators.iter().enumerate() {
         let (curve, range, forward) = match generator {
@@ -130,122 +197,170 @@ pub fn partially_revolved_profile(
         };
         meridians.push(([start, end], forward));
     }
-    for (i, generator) in generators.iter().enumerate() {
-        let next = (i + 1) % count;
-        let pair = [ends[i], ends[next]];
-        let key = format!("edge-{}", keys[i]);
-        match generator {
-            Generator::Axis => {}
-            Generator::Plane => {
-                let facing = if stations[next].r > stations[i].r {
-                    -1.0
-                } else {
-                    1.0
-                };
-                let plane = Frame3 {
-                    origin: frame.point([0.0, 0.0, stations[i].z]),
-                    x: frame.x,
-                    y: scale(frame.y, facing),
-                    z: scale(frame.z, facing),
-                };
-                let mut uses = Vec::new();
-                if let Some(edge) = pair[0].ring {
-                    uses.push(plane_boundary(
-                        &b,
-                        plane,
-                        edge,
-                        pair[0].vertices[0],
-                        pair[0].vertices[1],
-                        Orientation::Forward,
-                    )?);
-                }
-                uses.push(plane_boundary(
-                    &b,
-                    plane,
-                    meridians[i].0[1],
-                    pair[0].vertices[1],
-                    pair[1].vertices[1],
-                    Orientation::Forward,
-                )?);
-                if let Some(edge) = pair[1].ring {
-                    uses.push(plane_boundary(
-                        &b,
-                        plane,
-                        edge,
-                        pair[1].vertices[1],
-                        pair[1].vertices[0],
-                        Orientation::Reverse,
-                    )?);
-                }
-                uses.push(plane_boundary(
-                    &b,
-                    plane,
-                    meridians[i].0[0],
-                    pair[1].vertices[0],
-                    pair[0].vertices[0],
-                    Orientation::Reverse,
-                )?);
-                let radius = stations[i].r.max(stations[next].r);
-                b.face(
-                    &key,
-                    SurfaceGeometry::Plane { frame: plane },
-                    [[-radius, radius]; 2],
-                    uses,
-                )?;
-            }
-            Generator::Lateral(lateral) => {
-                add_lateral(&mut b, &key, lateral, pair, meridians[i].0, angle)?
-            }
-        }
+    Ok(meridians)
+}
+
+fn add_sector_face(
+    b: &mut Builder,
+    frame: Frame3,
+    key: &str,
+    rims: [Station; 2],
+    pair: [Ends; 2],
+    meridians: [u32; 2],
+) -> Result<(), GeometryError> {
+    let facing = if rims[1].r > rims[0].r { -1.0 } else { 1.0 };
+    let plane = Frame3 {
+        origin: frame.point([0.0, 0.0, rims[0].z]),
+        x: frame.x,
+        y: scale(frame.y, facing),
+        z: scale(frame.z, facing),
+    };
+    let [first, second] = pair;
+    let mut uses = Vec::new();
+    if let Some(edge) = first.ring {
+        let [from, to] = first.vertices;
+        uses.push(plane_boundary(
+            b,
+            plane,
+            edge,
+            from,
+            to,
+            Orientation::Forward,
+        )?);
     }
-    for side in 0..2 {
-        let radial = if side == 0 { frame } else { end_frame };
-        let sign = if side == 0 { 1.0 } else { -1.0 };
-        let plane = Frame3 {
-            origin: frame.origin,
-            x: radial.x,
-            y: scale(frame.z, sign),
-            z: scale(radial.y, -sign),
+    let (from, to) = (first.vertices[1], second.vertices[1]);
+    uses.push(plane_boundary(
+        b,
+        plane,
+        meridians[1],
+        from,
+        to,
+        Orientation::Forward,
+    )?);
+    if let Some(edge) = second.ring {
+        let [to, from] = second.vertices;
+        uses.push(plane_boundary(
+            b,
+            plane,
+            edge,
+            from,
+            to,
+            Orientation::Reverse,
+        )?);
+    }
+    let (from, to) = (second.vertices[0], first.vertices[0]);
+    uses.push(plane_boundary(
+        b,
+        plane,
+        meridians[0],
+        from,
+        to,
+        Orientation::Reverse,
+    )?);
+    let radius = rims[0].r.max(rims[1].r);
+    let bounds = [[-radius, radius]; 2];
+    b.face(key, SurfaceGeometry::Plane { frame: plane }, bounds, uses)?;
+    Ok(())
+}
+
+fn cap_extent(edges: &[ProfileEdge], g: f64) -> f64 {
+    edges
+        .iter()
+        .fold(0.0_f64, |extent, edge| match edge {
+            ProfileEdge::Line { from, to } => from
+                .iter()
+                .chain(to.iter())
+                .fold(extent, |n, v| n.max(v.abs())),
+            ProfileEdge::Arc { center, radius, .. } => extent
+                .max(center[0].abs() + radius)
+                .max(center[1].abs() + radius),
+        })
+        .max(g)
+}
+
+fn add_cap(
+    b: &mut Builder,
+    frames: [Frame3; 2],
+    side: usize,
+    ends: &[Ends],
+    meridians: &[Meridian],
+    extent: f64,
+) -> Result<(), GeometryError> {
+    let [frame, end_frame] = frames;
+    let radial = if side == 0 { frame } else { end_frame };
+    let sign = if side == 0 { 1.0 } else { -1.0 };
+    let plane = Frame3 {
+        origin: frame.origin,
+        x: radial.x,
+        y: scale(frame.z, sign),
+        z: scale(radial.y, -sign),
+    };
+    let count = ends.len();
+    let mut uses = Vec::with_capacity(count);
+    for i in 0..count {
+        let next = (i + 1) % count;
+        let (edge, forward) = (meridians[i].0[side], meridians[i].1);
+        let (from, to) = if side == 0 {
+            (ends[i].vertices[side], ends[next].vertices[side])
+        } else {
+            (ends[next].vertices[side], ends[i].vertices[side])
         };
-        let mut uses = Vec::with_capacity(count);
-        for i in 0..count {
-            let next = (i + 1) % count;
-            let (edge, forward) = (meridians[i].0[side], meridians[i].1);
-            let (from, to) = if side == 0 {
-                (ends[i].vertices[side], ends[next].vertices[side])
-            } else {
-                (ends[next].vertices[side], ends[i].vertices[side])
-            };
-            let sense = if forward == (side == 0) {
+        let sense = if forward == (side == 0) {
+            Orientation::Forward
+        } else {
+            Orientation::Reverse
+        };
+        uses.push(plane_boundary(b, plane, edge, from, to, sense)?);
+    }
+    if side == 1 {
+        uses.reverse();
+    }
+    let key = if side == 0 { "start-cap" } else { "end-cap" };
+    let bounds = [[-extent, extent]; 2];
+    b.face(key, SurfaceGeometry::Plane { frame: plane }, bounds, uses)?;
+    Ok(())
+}
+
+fn lateral_span(turn: f64, angle: f64) -> [f64; 2] {
+    let u0 = if turn > 0.0 { 0.0 } else { TAU };
+    [u0, u0 + turn * angle]
+}
+
+fn lateral_ring(
+    end: Ends,
+    v: f64,
+    leading: bool,
+    turn: f64,
+    angle: f64,
+) -> Result<Use, GeometryError> {
+    let [u0, u1] = lateral_span(turn, angle);
+    let edge = end.ring.ok_or_else(|| {
+        GeometryError::InvalidTopology("partial revolve lateral face misses a ring".into())
+    })?;
+    let (from, to) = if leading {
+        (end.vertices[0], end.vertices[1])
+    } else {
+        (end.vertices[1], end.vertices[0])
+    };
+    let (sense, pcurve) = if end.collapsed {
+        (
+            Orientation::Forward,
+            uv_line(
+                [if leading { u0 } else { u1 }, v],
+                [if leading { turn * angle } else { -turn * angle }, 0.0],
+            ),
+        )
+    } else {
+        (
+            if leading {
                 Orientation::Forward
             } else {
                 Orientation::Reverse
-            };
-            uses.push(plane_boundary(&b, plane, edge, from, to, sense)?);
-        }
-        if side == 1 {
-            uses.reverse();
-        }
-        let extent = edges
-            .iter()
-            .fold(0.0_f64, |extent, edge| match edge {
-                ProfileEdge::Line { from, to } => from
-                    .iter()
-                    .chain(to.iter())
-                    .fold(extent, |n, v| n.max(v.abs())),
-                ProfileEdge::Arc { center, radius, .. } => extent
-                    .max(center[0].abs() + radius)
-                    .max(center[1].abs() + radius),
-            })
-            .max(g);
-        b.face(
-            if side == 0 { "start-cap" } else { "end-cap" },
-            SurfaceGeometry::Plane { frame: plane },
-            [[-extent, extent]; 2],
-            uses,
-        )?;
-    }
-    b.finish_solid()
+            },
+            uv_line([u0, v], [turn, 0.0]),
+        )
+    };
+    Ok(boundary(edge, from, to, sense, pcurve))
 }
 
 fn add_lateral(
@@ -257,50 +372,15 @@ fn add_lateral(
     angle: f64,
 ) -> Result<(), GeometryError> {
     let turn = lateral.turn;
-    let u0 = if turn > 0.0 { 0.0 } else { TAU };
-    let u1 = u0 + turn * angle;
-    let ring = |end: Ends, v: f64, leading: bool| -> Result<Use, GeometryError> {
-        let edge = end.ring.ok_or_else(|| {
-            GeometryError::InvalidTopology("partial revolve lateral face misses a ring".into())
-        })?;
-        let (from, to) = if leading {
-            (end.vertices[0], end.vertices[1])
-        } else {
-            (end.vertices[1], end.vertices[0])
-        };
-        let (sense, pcurve) = if end.collapsed {
-            (
-                Orientation::Forward,
-                uv_line(
-                    [if leading { u0 } else { u1 }, v],
-                    [if leading { turn * angle } else { -turn * angle }, 0.0],
-                ),
-            )
-        } else {
-            (
-                if leading {
-                    Orientation::Forward
-                } else {
-                    Orientation::Reverse
-                },
-                uv_line([u0, v], [turn, 0.0]),
-            )
-        };
-        Ok(boundary(edge, from, to, sense, pcurve))
-    };
-    let along = if lateral.forward {
-        Orientation::Forward
+    let [u0, u1] = lateral_span(turn, angle);
+    let (along, back) = if lateral.forward {
+        (Orientation::Forward, Orientation::Reverse)
     } else {
-        Orientation::Reverse
-    };
-    let back = if lateral.forward {
-        Orientation::Reverse
-    } else {
-        Orientation::Forward
+        (Orientation::Reverse, Orientation::Forward)
     };
     let [origin, rate] = lateral.seam_v;
     let uses = vec![
-        ring(ends[0], lateral.v[0], true)?,
+        lateral_ring(ends[0], lateral.v[0], true, turn, angle)?,
         boundary(
             meridians[1],
             ends[0].vertices[1],
@@ -308,7 +388,7 @@ fn add_lateral(
             along,
             uv_line([u1, origin], [0.0, rate]),
         ),
-        ring(ends[1], lateral.v[1], false)?,
+        lateral_ring(ends[1], lateral.v[1], false, turn, angle)?,
         boundary(
             meridians[0],
             ends[1].vertices[0],
@@ -318,22 +398,11 @@ fn add_lateral(
         ),
     ];
     let face = b.brep.topology.faces.len();
-    b.face(
-        key,
-        lateral.surface.clone(),
-        [
-            [u0.min(u1), u0.max(u1)],
-            [
-                lateral.v[0].min(lateral.v[1]),
-                lateral.v[0].max(lateral.v[1]),
-            ],
-        ],
-        uses,
-    )?;
+    let [v0, v1] = lateral.v;
+    let bounds = [[u0.min(u1), u0.max(u1)], [v0.min(v1), v0.max(v1)]];
+    b.face(key, lateral.surface.clone(), bounds, uses)?;
     if dot(
-        lateral
-            .surface
-            .normal_at([0.0, (lateral.v[0] + lateral.v[1]) / 2.0])?,
+        lateral.surface.normal_at([0.0, (v0 + v1) / 2.0])?,
         lateral.outward,
     ) < 0.0
     {
@@ -352,6 +421,7 @@ fn rotate_vector(v: Point3, axis: Frame3, angle: f64) -> Point3 {
         z,
     ])
 }
+
 fn rotated(frame: Frame3, axis: Frame3, angle: f64) -> Frame3 {
     Frame3 {
         origin: add(
@@ -363,6 +433,7 @@ fn rotated(frame: Frame3, axis: Frame3, angle: f64) -> Frame3 {
         z: rotate_vector(frame.z, axis, angle),
     }
 }
+
 fn rotate_curve(
     curve: CurveGeometry,
     axis: Frame3,
