@@ -1,4 +1,6 @@
 import { dropMember } from '../rendering/lod/host-groups';
+import { primePreview } from '../rendering/lod/preview';
+import { unwatchScene } from '../rendering/geometry/render-pass';
 import { bodyKey, reindexShape, releaseShapeIfEmpty, runtime } from '../runtime/runtime-state';
 import type { Body } from './body';
 import { forgetWorldBrep } from './world-brep-cache';
@@ -8,10 +10,12 @@ export function register(body: Body): void {
   state.bodies.set(bodyKey(body.handle, body.generation), body);
   state.pickTargets.set(body.surface, body).set(body.outline, body);
   reindexShape(state, body, null);
+  primePreview(state, body);
 }
 
 export function unregister(body: Body): void {
   const state = runtime();
+  unwatchScene(state, body);
   state.displayed.delete(body);
   dropMember(state, body);
   state.displayBounds.delete(body);
@@ -26,4 +30,8 @@ export function unregister(body: Body): void {
   if (!info.shapeId) return;
   state.byShape.get(info.shapeId)?.delete(body);
   releaseShapeIfEmpty(state, info.shapeId, info.shapeRevision ?? 0);
+  if (!state.byShape.has(info.shapeId)) {
+    state.lod.previewGenerations.delete(info.shapeId);
+    state.lod.queuedPreviews.delete(info.shapeId);
+  }
 }

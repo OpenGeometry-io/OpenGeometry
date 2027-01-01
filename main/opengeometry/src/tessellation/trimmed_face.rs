@@ -1,14 +1,15 @@
 use super::grid::Rect;
 use super::mesh::Tessellation;
 use super::trim::{
-    merged_grid_coordinates, periodic_band_loop, trim_loop_samples, trimmed_surface_edge_deviation,
+    all_axis_aligned, bounds_opening, merged_grid_coordinates, periodic_band_loop,
+    planar_cut_chords, trim_grid_size, trim_loop_samples, trimmed_surface_edge_deviation,
+    uniform_coordinates,
 };
+use super::{polar_trim, torus_trim, trim_quality};
 use crate::brep::{BrepEnvelope, Face, GeometryError, Surface, SurfaceGeometry};
 use crate::geom2d::{point_in_ring2, Pt2};
 use crate::math::{scale, Interval, Point3};
 use std::collections::{BTreeSet, HashMap};
-
-const COUNT_ROUNDING: f64 = 1e-9;
 
 pub(super) struct FaceGrid<'a> {
     pub(super) rect: Option<&'a Rect>,
@@ -32,21 +33,18 @@ pub(super) fn curved_trimmed_face(
     max_triangles: usize,
 ) -> Result<(), GeometryError> {
     let FaceGrid { rect, desired } = *face_grid;
-    let mut size = desired;
-    if let Some(rect) = rect {
-        for (axis, &halfedge) in rect.halfedges.iter().enumerate() {
-            let edge = brep.topology.halfedges[halfedge as usize].edge as usize;
-            size[axis % 2] = size[axis % 2].max(samples[edge].len().saturating_sub(1));
-        }
-    }
+    let size = trim_grid_size(brep, rect, desired, samples);
+    let mut cuts = Vec::new();
     let mut loops = Vec::with_capacity(face.trim.holes.len() + 1);
     for &loop_id in std::iter::once(&face.trim.outer).chain(&face.trim.holes) {
-        let points = trim_loop_samples(brep, face, loop_id, samples)?;
+        let points = trim_loop_samples(brep, face, loop_id, samples, &mut cuts)?;
         loops.push(points);
     }
     let surface = brep.geometry.surface(face.surface)?;
     let periods = surface.charts()[face.trim.chart as usize].periods;
-    if let Some(band) = periodic_band_loop(face, periods, &loops) {
+    let band = periodic_band_loop(face, surface, periods, &loops);
+    let band_was_opened = band.is_some();
+    if let Some(band) = band {
         loops = vec![band];
     }
     let axis_aligned = all_axis_aligned(&loops);
@@ -54,30 +52,62 @@ pub(super) fn curved_trimmed_face(
     if rect.is_some() && !face.trim.holes.is_empty() {
         shift_periodic_holes(face, surface, periods, &mut loops)?;
     }
-    if !axis_aligned {
-        return general_curved_trimmed_face(brep, face, size, &loops, error, mesh, max_triangles);
-    }
+    let split_generator = loops.len() > 1 && trim_quality::has_split_generator(&loops[0]);
+    let cylinder_metric = match surface {
+        SurfaceGeometry::Cylinder { radius, .. }
+            if rect.is_none() && (axis_aligned || band_was_opened || split_generator) =>
+        {
+            Some(*radius)
+        }
+        _ => None,
+    };
+    let coordinates = axis_aligned.then(|| {
+        [0, 1].map(|axis| {
+            merged_grid_coordinates(
+                uniform_coordinates(extent[axis], face.trim.uv_bounds[axis], size[axis]),
+                loops.iter().flatten().map(|(uv, _)| uv[axis]),
+            )
+        })
+    });
+    let Some([us, vs]) = coordinates
+        .filter(|grid| cylinder_metric.is_none() || !trim_quality::splits_boundary(&loops, grid))
+    else {
+        let torus_metric =
+            torus_trim::relocate(brep, face, surface, desired, &mut loops, max_triangles)?;
+        let fans = polar_trim::prepare(brep, face, surface, &mut loops, max_triangles)?;
+        let input = TrimInput {
+            cuts: &cuts,
+            loops: &loops,
+            metric: torus_metric
+                .or(cylinder_metric)
+                .or_else(|| (!fans.is_empty()).then_some(1.0)),
+            fans,
+        };
+        return general_curved_trimmed_face(brep, face, input, error, mesh, max_triangles);
+    };
+    add_trim_grid(face, surface, &loops, [&us, &vs], mesh, max_triangles)
+}
+
+fn add_trim_grid(
+    face: &Face,
+    surface: &SurfaceGeometry,
+    loops: &[Vec<([f64; 2], Point3)>],
+    [us, vs]: [&[f64]; 2],
+    mesh: &mut Tessellation,
+    max_triangles: usize,
+) -> Result<(), GeometryError> {
     let all_boundary = loops.iter().flatten().collect::<Vec<_>>();
-    let us = merged_grid_coordinates(
-        uniform_coordinates(extent[0], face.trim.uv_bounds[0], size[0]),
-        all_boundary.iter().map(|(uv, _)| uv[0]),
-    );
-    let vs = merged_grid_coordinates(
-        uniform_coordinates(extent[1], face.trim.uv_bounds[1], size[1]),
-        all_boundary.iter().map(|(uv, _)| uv[1]),
-    );
-    check_grid_budget(&us, &vs, max_triangles)?;
+    check_grid_budget(us, vs, max_triangles)?;
     let coordinate_tolerance = 256.0
         * f64::EPSILON
         * us.iter()
-            .chain(&vs)
+            .chain(vs)
             .map(|value| value.abs())
             .fold(1.0_f64, f64::max);
-    let surface = brep.geometry.surface(face.surface)?;
     let start = mesh.positions.len() / 3;
     let grid = TrimGrid {
-        us: &us,
-        vs: &vs,
+        us,
+        vs,
         surface,
         face,
     };
@@ -88,7 +118,7 @@ pub(super) fn curved_trimmed_face(
         face.trim.uv_bounds[1],
         mesh,
     )?;
-    add_grid_triangles(&grid, &loops, start, mesh, max_triangles)?;
+    add_grid_triangles(&grid, loops, start, mesh, max_triangles)?;
     Ok(())
 }
 
@@ -105,40 +135,6 @@ fn loop_extent(points: &[([f64; 2], Point3)]) -> Result<[Interval; 2], GeometryE
         Interval::new(low[0], high[0])?,
         Interval::new(low[1], high[1])?,
     ])
-}
-
-fn uniform_coordinates(
-    extent: Interval,
-    bounds: Interval,
-    count: usize,
-) -> impl Iterator<Item = f64> {
-    let scaled = count as f64 * extent.width() / bounds.width() * (1.0 - COUNT_ROUNDING);
-    let count = (scaled.ceil() as usize).max(1);
-    (0..=count).map(move |index| extent.lo + extent.width() * index as f64 / count as f64)
-}
-
-fn all_axis_aligned(loops: &[Vec<([f64; 2], Point3)>]) -> bool {
-    let mut axis_aligned = true;
-    for points in loops {
-        let magnitude = points
-            .iter()
-            .flat_map(|(uv, _)| uv)
-            .map(|value| value.abs())
-            .fold(1.0_f64, f64::max);
-        let tolerance = 128.0 * f64::EPSILON * magnitude;
-        for pair in points
-            .iter()
-            .zip(points.iter().cycle().skip(1))
-            .take(points.len())
-        {
-            let du = (pair.0 .0[0] - pair.1 .0[0]).abs();
-            let dv = (pair.0 .0[1] - pair.1 .0[1]).abs();
-            if du > tolerance && dv > tolerance {
-                axis_aligned = false;
-            }
-        }
-    }
-    axis_aligned
 }
 
 fn shift_periodic_holes(
@@ -194,19 +190,20 @@ fn shift_periodic_holes(
     Ok(())
 }
 
-fn general_curved_trimmed_face(
-    brep: &BrepEnvelope,
-    face: &Face,
-    _desired: [usize; 2],
+struct TrimInput<'a> {
+    cuts: &'a [&'a [Point3]],
+    loops: &'a [Vec<([f64; 2], Point3)>],
+    metric: Option<f64>,
+    fans: Vec<polar_trim::Fan>,
+}
+
+fn append_trim_loops(
     loops: &[Vec<([f64; 2], Point3)>],
-    error: f64,
-    mesh: &mut Tessellation,
-    max_triangles: usize,
-) -> Result<(), GeometryError> {
-    let mut uv = Vec::new();
-    let mut points = Vec::new();
-    let mut holes = Vec::new();
-    let mut boundary_edges = BTreeSet::new();
+    uv: &mut Vec<[f64; 2]>,
+    points: &mut Vec<Point3>,
+    holes: &mut Vec<usize>,
+    boundary_edges: &mut BTreeSet<(usize, usize)>,
+) {
     for (loop_index, ring) in loops.iter().enumerate() {
         if loop_index > 0 {
             holes.push(uv.len());
@@ -223,11 +220,38 @@ fn general_curved_trimmed_face(
             boundary_edges.insert(if a < b { (a, b) } else { (b, a) });
         }
     }
+}
+
+fn general_curved_trimmed_face(
+    brep: &BrepEnvelope,
+    face: &Face,
+    input: TrimInput<'_>,
+    error: f64,
+    mesh: &mut Tessellation,
+    max_triangles: usize,
+) -> Result<(), GeometryError> {
+    let TrimInput {
+        cuts,
+        loops,
+        metric,
+        fans,
+    } = input;
+    let mut uv = Vec::new();
+    let mut points = Vec::new();
+    let mut holes = Vec::new();
+    let mut boundary_edges = BTreeSet::new();
+    append_trim_loops(loops, &mut uv, &mut points, &mut holes, &mut boundary_edges);
     let boundary_count = uv.len();
     let mut triangles = earcut_triangles(&uv, &holes)?;
     let surface = brep.geometry.surface(face.surface)?;
+    if let Some(scale) = metric {
+        trim_quality::restore(&uv, &holes, &mut triangles);
+        trim_quality::improve(&uv, &mut triangles, scale);
+    }
+    let mut cut_chords = planar_cut_chords(cuts, &points, &triangles, &boundary_edges);
     for _ in 0..128 {
-        let split_edges = edges_to_split(&triangles, &boundary_edges, surface, &uv, error);
+        let mut split_edges = edges_to_split(&triangles, &boundary_edges, surface, &uv, error);
+        split_edges.append(&mut cut_chords);
         if split_edges.is_empty() {
             break;
         }
@@ -244,8 +268,15 @@ fn general_curved_trimmed_face(
         let midpoints =
             add_edge_midpoints(&split_edges, surface, &mut uv, &mut points, boundary_count)?;
         triangles = refined_triangles(triangles, &midpoints);
+        if let Some(scale) = metric {
+            trim_quality::improve(&uv, &mut triangles, scale);
+        }
     }
+    trim_quality::align_opening(&uv, &points, &mut triangles, surface, error, || {
+        bounds_opening(brep, face)
+    })?;
     check_trim_refinement(face, surface, &triangles, &boundary_edges, &uv, error)?;
+    polar_trim::close(fans, &mut uv, &mut points, &mut triangles);
     if triangles.len() > max_triangles {
         return Err(GeometryError::LimitExceeded("curved trim triangles".into()));
     }
@@ -287,7 +318,10 @@ fn snap_rounding_noise(ring: &mut [[f64; 2]]) {
     }
 }
 
-fn earcut_triangles(uv: &[[f64; 2]], holes: &[usize]) -> Result<Vec<[usize; 3]>, GeometryError> {
+pub(super) fn earcut_triangles(
+    uv: &[[f64; 2]],
+    holes: &[usize],
+) -> Result<Vec<[usize; 3]>, GeometryError> {
     let flattened = uv
         .iter()
         .flat_map(|coordinate| *coordinate)

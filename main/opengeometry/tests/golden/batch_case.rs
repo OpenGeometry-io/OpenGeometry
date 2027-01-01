@@ -88,3 +88,11 @@ pub(crate) fn both_orders(entries: &[BatchEntry]) -> Vec<Case> {
         })
         .collect()
 }
+
+pub(super) fn check_closed_batch((_, id, build): BatchEntry, reverse: bool) {
+    let forward = inputs(build);
+    let ordered = if reverse { reversed(&forward) } else { forward };
+    let (host, cutters) = ordered().unwrap();
+    let (result, _) = subtract_planar_cutters_with_handlers(&host, &cutters, id.into()).unwrap();
+    crate::mesh::check_closed_meshes(&result.brep);
+}

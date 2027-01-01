@@ -11,12 +11,15 @@ mod loop_minimum;
 mod measure;
 mod mesh;
 mod planar_face;
+mod polar_trim;
 mod smooth;
 mod snapshot_store;
 mod tessellate;
 #[cfg(test)]
 mod tests;
+mod torus_trim;
 mod trim;
+mod trim_quality;
 mod trimmed_face;
 
 pub use measure::{measure, Measure};

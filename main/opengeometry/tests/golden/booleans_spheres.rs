@@ -225,11 +225,7 @@ fn torus_family() -> Vec<Case> {
         BooleanOp::Subtraction,
         &large,
     ));
-    let poking = operands(|| {
-        let host = primitives::torus("host".into(), Frame3::IDENTITY, 3.0, 1.0, fine())?;
-        let ring = primitives::torus("ring".into(), at([3.0, 0.0, 0.0]), 0.8, 0.3, fine())?;
-        Ok((host, ring))
-    });
+    let poking = operands(|| Ok(poking_pair()?));
     cases.extend(every_operation(
         "booleans.torus.poking-ring",
         "poking",
@@ -359,9 +355,37 @@ fn conic_family() -> Vec<Case> {
     cases
 }
 
+fn off_axis_pair() -> Result<(BrepEnvelope, BrepEnvelope), GeometryError> {
+    let cone = primitives::cone("cone".into(), Frame3::IDENTITY, 2.0, 2.0, fine())?;
+    Ok((cone, sphere_at("sphere", [1.42, 0.0, 1.0], 0.35)?))
+}
+
+#[test]
+fn sphere_cone_union_has_a_closed_and_consistently_oriented_mesh() {
+    use crate::kernel::boolean_brep_outcome_with_handlers;
+
+    let (cone, sphere) = off_axis_pair().unwrap();
+    let (result, _) = boolean_brep_outcome_with_handlers(
+        &cone,
+        &sphere,
+        BooleanOp::Union,
+        "sphere-cone-union".into(),
+    );
+    let body = result.unwrap().brep;
+    crate::mesh::check_closed_meshes(&body);
+    let volume = opengeometry_test_support::volume::estimate(&body, 0.01).value;
+    let cone_volume = 8.0 * std::f64::consts::PI / 3.0;
+    let sphere_volume = 4.0 * std::f64::consts::PI * 0.35_f64.powi(3) / 3.0;
+    assert!(
+        (cone_volume..cone_volume + sphere_volume).contains(&volume),
+        "{volume}"
+    );
+    assert!((volume - 8.55447981829).abs() < 0.03, "{volume}");
+}
+
 fn generic_loops() -> Vec<Case> {
     let cone = || primitives::cone("cone".into(), Frame3::IDENTITY, 2.0, 2.0, fine());
-    let off_axis = operands(move || Ok((cone()?, sphere_at("sphere", [1.42, 0.0, 1.0], 0.35)?)));
+    let off_axis = operands(|| Ok(off_axis_pair()?));
     let winding = operands(move || Ok((cone()?, sphere_at("sphere", [1.1, 0.0, 0.8], 0.35)?)));
     let mut cases = every_operation("booleans.generic.sphere-cone", "sphere-cone", &off_axis);
     cases.push(boolean(
@@ -418,4 +442,49 @@ pub(crate) fn cases() -> Vec<Case> {
     .into_iter()
     .flatten()
     .collect()
+}
+
+fn poking_pair() -> Result<(BrepEnvelope, BrepEnvelope), GeometryError> {
+    let host = primitives::torus("host".into(), Frame3::IDENTITY, 3.0, 1.0, fine())?;
+    let ring = primitives::torus("ring".into(), at([3.0, 0.0, 0.0]), 0.8, 0.3, fine())?;
+    Ok((host, ring))
+}
+
+fn poking_result(operation: BooleanOp) -> BrepEnvelope {
+    let (host, ring) = poking_pair().unwrap();
+    let (result, _) =
+        crate::kernel::boolean_brep_outcome_with_handlers(&host, &ring, operation, "poking".into());
+    result.unwrap().brep
+}
+
+fn check_poking_volume(result: &BrepEnvelope, expected: f64, tolerance: f64) -> f64 {
+    let measured = opengeometry_test_support::volume::estimate(result, 0.01).value;
+    assert!(
+        (measured - expected).abs() < tolerance,
+        "measured {measured}, expected {expected} within {tolerance}"
+    );
+    measured
+}
+
+#[test]
+fn an_intersection_across_both_torus_seams_is_closed_and_fits_inside_the_ring() {
+    let result = poking_result(BooleanOp::Intersection);
+    let ring_volume = 2.0 * std::f64::consts::PI.powi(2) * 0.8 * 0.3_f64.powi(2);
+    let volume = check_poking_volume(&result, 1.382891842, 0.04);
+    assert!(volume > 0.0 && volume < ring_volume, "{volume}");
+    crate::mesh::check_closed_meshes(&result);
+}
+
+#[test]
+fn a_poking_ring_subtraction_keeps_its_cavity_closed_across_the_seams() {
+    let result = poking_result(BooleanOp::Subtraction);
+    check_poking_volume(&result, 57.834734565, 0.4);
+    crate::mesh::check_closed_meshes(&result);
+}
+
+#[test]
+fn a_union_with_a_poking_ring_has_a_closed_oriented_skin() {
+    let result = poking_result(BooleanOp::Union);
+    check_poking_volume(&result, 59.255957598, 0.4);
+    crate::mesh::check_closed_meshes(&result);
 }

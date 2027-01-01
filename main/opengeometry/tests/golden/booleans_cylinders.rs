@@ -313,13 +313,30 @@ fn tilted_cuboid(degrees: f64) -> Result<BrepEnvelope, GeometryError> {
     primitives::cuboid("tilted-cuboid".into(), frame, [10.0; 3], fine())
 }
 
+fn oblique_pair(degrees: f64) -> Result<(BrepEnvelope, BrepEnvelope), GeometryError> {
+    let host = cylinder("half-space-host", ground(), 0.5, 2.0)?;
+    Ok((host, tilted_cuboid(degrees)?))
+}
+
+#[test]
+fn oblique_cylinder_cuts_have_unique_triangles_and_two_uses_per_edge() {
+    use crate::kernel::boolean_brep_outcome_with_handlers;
+
+    for (operation, name) in [
+        (BooleanOp::Intersection, "oblique-70-intersection"),
+        (BooleanOp::Subtraction, "oblique-70-subtraction"),
+    ] {
+        let (host, cutter) = oblique_pair(70.0).unwrap();
+        let (result, _) =
+            boolean_brep_outcome_with_handlers(&host, &cutter, operation, name.into());
+        crate::mesh::check_closed_meshes(&result.unwrap().brep);
+    }
+}
+
 fn oblique_half_spaces() -> Vec<Case> {
     let mut cases = Vec::new();
     for degrees in [20.0, 45.0, 70.0] {
-        let pair = operands(move || {
-            let host = cylinder("half-space-host", ground(), 0.5, 2.0)?;
-            Ok((host, tilted_cuboid(degrees)?))
-        });
+        let pair = operands(move || Ok(oblique_pair(degrees)?));
         cases.extend(full_family(
             &format!("booleans.cylinder-box.oblique-{degrees}"),
             &format!("oblique-{degrees}"),

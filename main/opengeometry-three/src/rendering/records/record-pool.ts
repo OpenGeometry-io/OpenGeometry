@@ -30,6 +30,16 @@ export class RecordPool {
     return record;
   }
 
+  coarsest(shapeId: string, revision: number, smoothAngle?: number): GeometryRecord | undefined {
+    let best: GeometryRecord | undefined;
+    for (const record of this.byShape.get(shapeId) ?? []) {
+      if (record.revision !== revision
+        || recordKey(shapeId, revision, record.bucket, smoothAngle) !== record.key) continue;
+      if (!best || record.bucket > best.bucket) best = record;
+    }
+    return best;
+  }
+
   put(record: GeometryRecord): GeometryRecord {
     const previous = this.records.get(record.key);
     if (previous) {
