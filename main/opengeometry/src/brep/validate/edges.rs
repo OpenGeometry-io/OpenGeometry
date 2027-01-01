@@ -1,5 +1,5 @@
 use crate::brep::error::{invalid, missing, positive, GeometryError};
-use crate::brep::geometry::{Curve, CurveGeometry};
+use crate::brep::geometry::CurveGeometry;
 use crate::brep::topology::{BrepEnvelope, Edge, EdgeGeometry, HalfEdge, Orientation};
 use crate::math::{norm, sub, Interval, Point3};
 
@@ -148,8 +148,8 @@ impl BrepEnvelope {
         let t = &self.topology;
         let points = match e.geometry {
             EdgeGeometry::Curve { curve, .. } => [
-                self.geometry.curve(curve)?.point_at(range.lo)?,
-                self.geometry.curve(curve)?.point_at(range.hi)?,
+                self.geometry.curve(curve)?.prevalidated_point(range.lo)?,
+                self.geometry.curve(curve)?.prevalidated_point(range.hi)?,
             ],
             EdgeGeometry::Collapsed { vertex } => {
                 let p = t

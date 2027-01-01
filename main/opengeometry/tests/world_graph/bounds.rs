@@ -1,6 +1,6 @@
 use super::support::{box_primitive, near_within};
 use opengeometry::math::Point3;
-use opengeometry::primitives::{ProfileSegment, SegmentArc};
+use opengeometry::primitives::{PolyhedronShape, ProfileSegment, SegmentArc};
 use opengeometry::world_graph::{
     CreateOptions, CreatingOperation, Primitive, Transform, WorldGraph,
 };
@@ -77,7 +77,10 @@ fn assert_polyhedron_bounds(points: Vec<Point3>, faces: Vec<Vec<u32>>) {
     let mut world = graph();
     let expected = points_box(&points);
     world
-        .create_primitive(Primitive::Polyhedron { points, faces }, named("body"))
+        .create_primitive(
+            Primitive::Polyhedron(PolyhedronShape::new(points, faces)),
+            named("body"),
+        )
         .unwrap();
     assert_bounds(&world, "body", expected);
 }

@@ -12,6 +12,10 @@ pub enum BodyType {
 impl BrepEnvelope {
     pub fn body_type(&self) -> Result<BodyType, GeometryError> {
         self.validate()?;
+        self.prevalidated_body_type()
+    }
+
+    pub(crate) fn prevalidated_body_type(&self) -> Result<BodyType, GeometryError> {
         if !self.topology.faces.is_empty() && !self.topology.wires.is_empty() {
             return Err(GeometryError::InvalidTopology(
                 "BRep mixes faces and wires".into(),

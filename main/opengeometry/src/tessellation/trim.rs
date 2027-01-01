@@ -1,23 +1,50 @@
+use super::grid::Rect;
+use super::smooth::neighbour;
 use crate::brep::{
-    period_lifted_uv, BrepEnvelope, EdgeGeometry, Face, GeometryError, HalfEdge, Orientation,
-    Surface, SurfaceGeometry,
+    period_lifted_uv, BrepEnvelope, CurveGeometry, Edge, EdgeGeometry, Face, GeometryError,
+    HalfEdge, Loop, Orientation, Surface, SurfaceGeometry,
 };
-use crate::math::Point3;
+use crate::math::{Interval, Point3};
+use std::collections::BTreeSet;
 
-pub(super) fn trim_loop_samples(
+pub(super) fn trim_grid_size(
+    brep: &BrepEnvelope,
+    rect: Option<&Rect>,
+    desired: [usize; 2],
+    samples: &[Vec<Point3>],
+) -> [usize; 2] {
+    let mut size = desired;
+    if let Some(rect) = rect {
+        for (axis, &halfedge) in rect.halfedges.iter().enumerate() {
+            let edge = brep.topology.halfedges[halfedge as usize].edge as usize;
+            size[axis % 2] = size[axis % 2].max(samples[edge].len().saturating_sub(1));
+        }
+    }
+    size
+}
+
+pub(super) fn trim_loop_samples<'a>(
     brep: &BrepEnvelope,
     face: &Face,
     loop_id: u32,
-    samples: &[Vec<Point3>],
+    samples: &'a [Vec<Point3>],
+    cuts: &mut Vec<&'a [Point3]>,
 ) -> Result<Vec<([f64; 2], Point3)>, GeometryError> {
     let periods = brep.geometry.surface(face.surface)?.charts()[face.trim.chart as usize].periods;
     let start = brep.topology.loops[loop_id as usize].start_halfedge;
     let mut current = start;
+    let halfedges = &brep.topology.halfedges;
+    let sample_limit = halfedges
+        .len()
+        .saturating_mul(maximum_edge_samples(samples));
     let mut result = Vec::new();
     loop {
-        let halfedge = &brep.topology.halfedges[current as usize];
+        let halfedge = &halfedges[current as usize];
         let edge = &brep.topology.edges[halfedge.edge as usize];
         let source = &samples[halfedge.edge as usize];
+        if is_planar_cut(brep, face, edge) {
+            cuts.push(source);
+        }
         let pcurve = halfedge
             .geometry_use
             .pcurve
@@ -63,13 +90,7 @@ pub(super) fn trim_loop_samples(
         if current == start {
             break;
         }
-        if result.len()
-            > brep
-                .topology
-                .halfedges
-                .len()
-                .saturating_mul(maximum_edge_samples(samples))
-        {
+        if result.len() > sample_limit {
             return Err(GeometryError::LimitExceeded(
                 "curved trim loop samples".into(),
             ));
@@ -81,6 +102,114 @@ pub(super) fn trim_loop_samples(
         ));
     }
     Ok(result)
+}
+
+pub(super) fn bounds_opening(brep: &BrepEnvelope, face: &Face) -> bool {
+    if let &[hole] = face.trim.holes.as_slice() {
+        if ring_halfedges(brep, hole).any(|h| opening_wall(brep, h).is_some()) {
+            return true;
+        }
+    } else if face.trim.holes.iter().any(|&hole| bounds_bore(brep, hole)) {
+        return true;
+    }
+    let mut first_wall = None;
+    for adjacent in ring_halfedges(brep, face.trim.outer).filter_map(|h| opening_wall(brep, h)) {
+        let wall = &brep.topology.faces[adjacent.face_ref as usize];
+        if adjacent.is_hole && wall.trim.holes.len() == 1 {
+            if first_wall.is_some_and(|id| id != wall.id) {
+                return true;
+            }
+            first_wall = Some(wall.id);
+        }
+    }
+    false
+}
+
+fn bounds_bore(brep: &BrepEnvelope, hole: u32) -> bool {
+    let mut border = ring_halfedges(brep, hole);
+    let Some(band) = border.next().and_then(|h| opening_wall(brep, h)) else {
+        return false;
+    };
+    !brep.topology.faces[band.face_ref as usize]
+        .trim
+        .holes
+        .is_empty()
+        && border.all(|h| twin_ring(brep, h) == Some(band.id))
+        && ring_halfedges(brep, band.id).all(|h| twin_ring(brep, h) == Some(hole))
+}
+
+fn ring_halfedges(brep: &BrepEnvelope, ring: u32) -> impl Iterator<Item = &HalfEdge> {
+    let start = brep.topology.loops[ring as usize].start_halfedge;
+    std::iter::successors(Some(start), move |&id| {
+        brep.topology.halfedges[id as usize]
+            .next
+            .filter(|&next| next != start)
+    })
+    .map(|id| &brep.topology.halfedges[id as usize])
+}
+
+fn twin_ring(brep: &BrepEnvelope, halfedge: &HalfEdge) -> Option<u32> {
+    brep.topology.halfedges[halfedge.twin? as usize].loop_ref
+}
+
+fn opening_wall<'a>(brep: &'a BrepEnvelope, halfedge: &HalfEdge) -> Option<&'a Loop> {
+    let twin = &brep.topology.halfedges[halfedge.twin? as usize];
+    let face = &brep.topology.faces[twin.face? as usize];
+    if twin.face == halfedge.face {
+        return None;
+    }
+    let ring = &brep.topology.loops[twin.loop_ref? as usize];
+    matches!(
+        brep.geometry.surface(face.surface),
+        Ok(SurfaceGeometry::Cylinder { .. })
+    )
+    .then_some(ring)
+}
+
+fn is_planar_cut(brep: &BrepEnvelope, face: &Face, edge: &Edge) -> bool {
+    let EdgeGeometry::Curve { curve, .. } = edge.geometry else {
+        return false;
+    };
+    matches!(
+        brep.geometry.surfaces[face.surface as usize],
+        SurfaceGeometry::Cylinder { .. }
+    ) && matches!(
+        brep.geometry.curves[curve as usize],
+        CurveGeometry::Ellipse { .. }
+    ) && neighbour(brep, edge, face.id).is_some_and(|other| {
+        matches!(
+            brep.geometry.surfaces[other.surface as usize],
+            SurfaceGeometry::Plane { .. }
+        )
+    })
+}
+
+pub(super) fn planar_cut_chords(
+    cuts: &[&[Point3]],
+    points: &[Point3],
+    triangles: &[[usize; 3]],
+    boundary: &BTreeSet<(usize, usize)>,
+) -> BTreeSet<(usize, usize)> {
+    let mut chords = BTreeSet::new();
+    for cut in cuts {
+        let samples = cut
+            .iter()
+            .map(|p| p.map(f64::to_bits))
+            .collect::<BTreeSet<_>>();
+        let on_cut = points
+            .iter()
+            .map(|p| samples.contains(&p.map(f64::to_bits)))
+            .collect::<Vec<_>>();
+        for &[a, b, c] in triangles {
+            for (i, j) in [(a, b), (b, c), (c, a)] {
+                let key = (i.min(j), i.max(j));
+                if on_cut[i] && on_cut[j] && !boundary.contains(&key) {
+                    chords.insert(key);
+                }
+            }
+        }
+    }
+    chords
 }
 
 fn lifted_uv(
@@ -104,6 +233,7 @@ fn maximum_edge_samples(samples: &[Vec<Point3>]) -> usize {
 
 pub(super) fn periodic_band_loop(
     face: &Face,
+    surface: &SurfaceGeometry,
     periods: [Option<f64>; 2],
     loops: &[Vec<([f64; 2], Point3)>],
 ) -> Option<Vec<([f64; 2], Point3)>> {
@@ -131,8 +261,22 @@ pub(super) fn periodic_band_loop(
             }
         }
         let seam = face.trim.uv_bounds[axis].lo;
-        let mut first = open_periodic_ring(&loops[0], axis, period, seam, periods[other])?;
-        let mut second = open_periodic_ring(&loops[1], axis, period, seam, periods[other])?;
+        let sampled = if matches!(surface, SurfaceGeometry::Cylinder { .. }) {
+            open_cylinder_ring(&loops[0], axis, period, seam, windings[0]).and_then(|first| {
+                let second =
+                    open_cylinder_ring(&loops[1], axis, period, first[0].0[axis], windings[1])?;
+                Some((first, second))
+            })
+        } else {
+            None
+        };
+        let (mut first, mut second) = if let Some(pair) = sampled {
+            pair
+        } else {
+            let first = open_periodic_ring(&loops[0], axis, period, seam, periods[other])?;
+            let second = open_periodic_ring(&loops[1], axis, period, seam, periods[other])?;
+            (first, second)
+        };
         let first_mean = first.iter().map(|(uv, _)| uv[other]).sum::<f64>() / first.len() as f64;
         let second_mean = second.iter().map(|(uv, _)| uv[other]).sum::<f64>() / second.len() as f64;
         if first_mean > second_mean {
@@ -156,6 +300,44 @@ fn periodic_ring_winding(ring: &[([f64; 2], Point3)], axis: usize, period: f64) 
         })
         .sum::<f64>();
     (delta / period).round() as i32
+}
+
+fn open_cylinder_ring(
+    ring: &[([f64; 2], Point3)],
+    axis: usize,
+    period: f64,
+    seam: f64,
+    winding: i32,
+) -> Option<Vec<([f64; 2], Point3)>> {
+    let offset = |angle: f64| {
+        let delta = angle - seam;
+        delta - (delta / period).round() * period
+    };
+    let (start, _) = ring
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| offset(a.0[axis]).abs().total_cmp(&offset(b.0[axis]).abs()))?;
+    let mut opened = Vec::with_capacity(ring.len() + 1);
+    let step = if winding > 0 { 1 } else { ring.len() - 1 };
+    let mut index = start;
+    let mut angle = seam + offset(ring[start].0[axis]);
+    for _ in 0..ring.len() {
+        let (mut uv, point) = ring[index];
+        uv[axis] = angle;
+        opened.push((uv, point));
+        let next = (index + step) % ring.len();
+        let delta = ring[next].0[axis] - ring[index].0[axis];
+        let advance = delta - (delta / period).round() * period;
+        if advance <= 0.0 {
+            return None;
+        }
+        angle += advance;
+        index = next;
+    }
+    let mut end = opened[0];
+    end.0[axis] += period;
+    opened.push(end);
+    Some(opened)
 }
 
 fn open_periodic_ring(
@@ -211,6 +393,41 @@ fn open_periodic_ring(
     end_uv[axis] += period;
     opened.push((end_uv, seam_point));
     Some(opened)
+}
+
+pub(super) fn all_axis_aligned(loops: &[Vec<([f64; 2], Point3)>]) -> bool {
+    let mut axis_aligned = true;
+    for points in loops {
+        let magnitude = points
+            .iter()
+            .flat_map(|(uv, _)| uv)
+            .map(|value| value.abs())
+            .fold(1.0_f64, f64::max);
+        let tolerance = 128.0 * f64::EPSILON * magnitude;
+        for pair in points
+            .iter()
+            .zip(points.iter().cycle().skip(1))
+            .take(points.len())
+        {
+            let du = (pair.0 .0[0] - pair.1 .0[0]).abs();
+            let dv = (pair.0 .0[1] - pair.1 .0[1]).abs();
+            if du > tolerance && dv > tolerance {
+                axis_aligned = false;
+            }
+        }
+    }
+    axis_aligned
+}
+
+pub(super) fn uniform_coordinates(
+    extent: Interval,
+    bounds: Interval,
+    count: usize,
+) -> impl Iterator<Item = f64> {
+    const COUNT_ROUNDING: f64 = 1e-9;
+    let scaled = count as f64 * extent.width() / bounds.width() * (1.0 - COUNT_ROUNDING);
+    let count = (scaled.ceil() as usize).max(1);
+    (0..=count).map(move |index| extent.lo + extent.width() * index as f64 / count as f64)
 }
 
 pub(super) fn merged_grid_coordinates(

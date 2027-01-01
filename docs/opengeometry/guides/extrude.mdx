@@ -69,6 +69,26 @@ console.log(sector.validity().valid);
 
 A curved wall is the same kind of profile, extruded up. Openings in it are booleans. See [Booleans](/opengeometry/guides/booleans).
 
+## Read the faces created by an extrusion
+
+```ts
+import { Solid, type Wire } from 'opengeometry';
+
+export function extrudePlate(profile: Wire, boltHole: Wire) {
+  const { solid, receipt } = Solid.createExtrusionWithReceipt({
+    profile,
+    holes: [boltHole],
+    distance: 0.05,
+  });
+  console.log(receipt.startCap, receipt.endCap);
+  return solid;
+}
+```
+
+The receipt records the native face IDs from that creation. `startCap` is at the input profile plane. `endCap` is at the far end of the signed extrusion distance. `rings` contains the outer wire followed by the holes in the supplied order. Each ring records its node, shape revision, wire ID and authored halfedge, edge and edge key. For `Declared` sides, `faces[i]` maps to `uses[i]`. `direction` describes the builder's traversal relative to those source uses. Whole-circle wires return `CircleUnavailable` for `sides`.
+
+Use the IDs with the exact output and input occurrences, shape IDs, and revisions in the runtime that created the receipt. `receipt.isCurrent()` checks those identities against the current graph. It returns `false` when an occurrence is missing or replaced, when its shape ID or revision changes, or after a runtime reset. Reusing an occurrence ID for another instance of the same shape leaves the receipt historical. Placement changes preserve the local topology that the receipt describes.
+
 ## Rules
 
 - The profile must be closed. An open wire throws `InvalidParameter`.

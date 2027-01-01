@@ -29,8 +29,10 @@ for (const file of ['opengeometry_bg.wasm', 'opengeometry_bg.wasm.d.ts']) {
 for (const file of ['opengeometry.js', 'opengeometry.d.ts', 'opengeometry_bg.wasm', 'opengeometry_bg.wasm.d.ts']) {
   await cp(path.join(PKG, file), path.join(DIST_PKG, file));
 }
+await writeFile(path.join(DIST, '.npmignore'), 'opengeometry/pkg/opengeometry_bg.wasm\n');
 
 await writeFile(path.join(DIST, 'testing.d.ts'), "export * from './src/testing/internals.js';\n");
+await writeFile(path.join(DIST, 'build-id.d.ts'), "export * from './src/build-id.js';\n");
 
 for (const file of await declarationFiles(DIST)) {
   const source = await readFile(file, 'utf8');

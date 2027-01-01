@@ -2,7 +2,9 @@ use super::error::{ErrorCode, ErrorContext, ErrorDetails, GraphError};
 use super::graph::WorldGraph;
 use super::node::NodeKind;
 use super::placement::is_identity;
-use crate::brep::{placed, BodyType, BrepEnvelope, Frame3, GeometryError, Similarity3};
+use crate::brep::{
+    prevalidated_placed, BodyType, BrepEnvelope, Frame3, GeometryError, Similarity3,
+};
 use crate::exchange::{
     export_bodies, StepBodyInput, StepExportFailure, StepExportReport, StepSkipped,
 };
@@ -13,6 +15,7 @@ use std::collections::BTreeSet;
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct StepOptions {
     pub unit: String,
+    pub model_unit: String,
     pub up_axis: String,
     pub name: String,
     pub timestamp: String,
@@ -22,6 +25,7 @@ impl Default for StepOptions {
     fn default() -> Self {
         Self {
             unit: "millimetre".into(),
+            model_unit: "metre".into(),
             up_axis: "Z".into(),
             name: "opengeometry-export".into(),
             timestamp: "1970-01-01T00:00:00".into(),
@@ -111,6 +115,7 @@ impl WorldGraph {
             ));
         }
         if !matches!(options.unit.as_str(), "metre" | "millimetre")
+            || !matches!(options.model_unit.as_str(), "metre" | "millimetre")
             || !matches!(options.up_axis.as_str(), "Y" | "Z")
             || !valid_timestamp(&options.timestamp)
             || options.name.is_empty()
@@ -145,6 +150,7 @@ impl WorldGraph {
             .collect::<Vec<_>>();
         export_bodies(
             &inputs,
+            &options.model_unit,
             &options.unit,
             &options.up_axis,
             &options.name,
@@ -193,7 +199,7 @@ impl WorldGraph {
             let mut brep = if is_identity(placement) {
                 (*shape.brep).clone()
             } else {
-                placed(&shape.brep, placement.frame, placement.scale).map_err(
+                prevalidated_placed(&shape.brep, placement.frame, placement.scale).map_err(
                     |error| match error {
                         GeometryError::LimitExceeded(message) => GraphError::with_details(
                             ErrorCode::LimitExceeded,

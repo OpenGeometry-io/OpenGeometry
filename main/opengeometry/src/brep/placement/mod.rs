@@ -15,6 +15,14 @@ pub fn placed(
     scale: f64,
 ) -> Result<BrepEnvelope, GeometryError> {
     input.validate()?;
+    prevalidated_placed(input, placement, scale)
+}
+
+pub(crate) fn prevalidated_placed(
+    input: &BrepEnvelope,
+    placement: Frame3,
+    scale: f64,
+) -> Result<BrepEnvelope, GeometryError> {
     placement.validate()?;
     if !scale.is_finite() || scale <= 0.0 {
         return Err(GeometryError::InvalidGeometry(

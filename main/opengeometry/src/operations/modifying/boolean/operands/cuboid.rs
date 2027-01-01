@@ -16,17 +16,21 @@ pub(crate) struct BoxInput<'a> {
 pub(crate) type GridPoint = [usize; 3];
 
 pub(crate) fn source(input: &BoxInput<'_>, face: usize) -> FaceSource {
-    let authored = &input.brep.topology.faces[face];
+    rectilinear_face_source(input.brep, face as u32)
+}
+
+pub(crate) fn rectilinear_face_source(brep: &BrepEnvelope, face: u32) -> FaceSource {
+    let authored = &brep.topology.faces[face as usize];
     if matches!(authored.provenance.role, FaceRole::Preserved)
         && authored.provenance.sources.len() == 1
     {
         return authored.provenance.sources[0].clone();
     }
     FaceSource {
-        entity: input.brep.id.clone(),
-        body: input.brep.id.clone(),
+        entity: brep.id.clone(),
+        body: brep.id.clone(),
         key: authored.key.clone(),
-        face: face as u32,
+        face,
     }
 }
 
@@ -35,6 +39,13 @@ pub(crate) fn rectilinear_input<'a>(
     axes: Frame3,
 ) -> Result<BoxInput<'a>, GeometryError> {
     brep.validate()?;
+    prevalidated_rectilinear_input(brep, axes)
+}
+
+pub(crate) fn prevalidated_rectilinear_input<'a>(
+    brep: &'a BrepEnvelope,
+    axes: Frame3,
+) -> Result<BoxInput<'a>, GeometryError> {
     if !matches!(brep.quality, GeometryQuality::Analytic)
         || brep.geometry.surfaces.is_empty()
         || brep.solids.is_empty()
@@ -128,6 +139,10 @@ pub(crate) fn containing_faces(
 
 pub(crate) fn full_box(brep: &BrepEnvelope) -> Result<BoxInput<'_>, GeometryError> {
     brep.validate()?;
+    prevalidated_full_box(brep)
+}
+
+pub(crate) fn prevalidated_full_box(brep: &BrepEnvelope) -> Result<BoxInput<'_>, GeometryError> {
     let t = &brep.topology;
     if !matches!(brep.quality, GeometryQuality::Analytic)
         || [

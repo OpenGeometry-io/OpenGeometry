@@ -299,3 +299,16 @@ fn mixed_cuboid_containment_builds_exact_curved_and_planar_cavities() {
     crossing_union.brep.validate().unwrap();
     tessellate(&crossing_union.brep, 0.01, 2_000_000).unwrap();
 }
+
+#[test]
+fn boolean_boxes_validates_operands_it_is_handed_directly() {
+    let a = box_at("a", [0.0; 3], [2.0; 3]);
+    let mut b = box_at("b", [1.0, 0.5, 0.5], [2.0; 3]);
+    b.id.clear();
+    assert_eq!(
+        boolean_boxes(&a, &b, BooleanOp::Union, "result".into()).map(|_| ()),
+        Err(GeometryError::InvalidTopology(
+            "BRep identity is empty".into()
+        ))
+    );
+}

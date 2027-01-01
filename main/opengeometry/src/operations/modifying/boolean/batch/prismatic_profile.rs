@@ -3,7 +3,7 @@ use crate::brep::{
     GeometryError, GeometryQuality, Surface, SurfaceGeometry,
 };
 use crate::geom2d::{
-    boolean_curved_regions, reversed_ring, CurveEdge2, CurveRegion2, PlanarBooleanOp,
+    boolean_curved_regions, reversed_ring, ring_area, CurveEdge2, CurveRegion2, PlanarBooleanOp,
 };
 use crate::math::{add, cross, dot, scale, Interval, Point3};
 use crate::operations::modifying::boolean::assembly::{
@@ -232,8 +232,7 @@ fn cut_region(
 }
 
 fn winding_ring(mut ring: Vec<CurveEdge2>, positive: bool) -> Vec<CurveEdge2> {
-    let area = ring.iter().map(CurveEdge2::twice_area).sum::<f64>();
-    if (area > 0.0) != positive {
+    if (ring_area(&ring) > 0.0) != positive {
         reverse_ring_in_place(&mut ring);
     }
     ring

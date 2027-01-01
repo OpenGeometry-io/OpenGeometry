@@ -12,6 +12,11 @@ mod revolved_profile;
 mod sphere;
 mod torus;
 
+pub(crate) use arc_edged_extrusion::arc_edged_extrusion_with_faces;
+pub(crate) use cylinder_with_circular_hole::cylinder_with_circular_hole_with_caps;
+pub(crate) use extruded_loop::{ExtrusionBuild, ExtrusionCaps, ExtrusionRingFaces};
+pub(crate) use linear_extrusion::linear_extrusion_with_faces;
+
 pub use annular_cylinder::annular_cylinder;
 pub use arc_edged_extrusion::{arc_edged_extrusion, arc_edged_extrusion_with_holes};
 pub use cone::cone;

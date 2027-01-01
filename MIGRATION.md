@@ -12,6 +12,56 @@ It is written for people and for coding assistants alike: each section says what
 4. For a name the table does not list, look in "Partly replaced". Anything listed under "Removed" has no replacement: take that code out, or stay on the older version.
 5. Finish with its "Check your result" steps.
 
+## Unreleased
+
+This section is for the next kernel release, from 3.1.0.
+JavaScript code written for 3.1.0 runs unchanged, except for a polyhedron whose faces cross or touch: it is now refused. Rust code that names `Primitive::Polyhedron` must change.
+
+### What changed
+
+- `PolyhedronParams` takes three more optional fields: `holes`, `faceIds` and `cornerIds`. `{ points, faces }` still builds the same body.
+- A solid made with `OG_PRIMITIVE_POLYHEDRON` keeps its shape. `solid.getPolyhedron()` returns it, with an id for each face and corner, and returns `null` for any other solid and after a boolean or a shell.
+- `Solid` has five queries for flat faces: `sectionAtHeight`, `planOutline`, `heightBounds`, `planarVolume` and `polyhedronFaces`. `OpenGeometry` has the same five for a plain shape: `polyhedronSectionAtHeight`, `polyhedronPlanOutline`, `polyhedronHeightBounds`, `polyhedronVolume` and `polyhedronFaces`.
+- In the Rust crate, `Primitive::Polyhedron` holds one `PolyhedronShape` in place of the fields `points` and `faces`. Its saved JSON still reads `{ "kind": "Polyhedron", "points", "faces" }`, and writes `faceIds` and `cornerIds` too.
+- `solid.editPolyhedron(edit)` changes a polyhedron in place, and `OpenGeometry.editPolyhedron(shape, edit)` returns the changed shape. The edits are `moveFace`, `extrudeFace`, `moveEdge`, `moveCorner` and `splitFace`. Both return `{ shape, report }`.
+
+### Before and after: a polyhedron with ids
+
+```js
+const roof = new Solid(OG_PRIMITIVE_POLYHEDRON, { points, faces });
+```
+
+```ts
+import { OpenGeometry, Solid, OG_PRIMITIVE_PARAMS_POLYHEDRON, OG_PRIMITIVE_POLYHEDRON } from 'opengeometry';
+
+await OpenGeometry.create();
+
+const wedge = new Solid(OG_PRIMITIVE_POLYHEDRON, OG_PRIMITIVE_PARAMS_POLYHEDRON({
+  points: [[0, 0, 0], [4, 0, 0], [0, 0, 4], [0, 3, 0]],
+  faces: [[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]],
+  faceIds: [10, 11, 12, 13],
+  cornerIds: [20, 21, 22, 23],
+}));
+console.log(wedge.getPolyhedron()?.faceIds, wedge.planarVolume());
+```
+
+### Replace this with that (Rust crate)
+
+| 3.1.0 | The next kernel release |
+| --- | --- |
+| `Primitive::Polyhedron { points, faces }` | `Primitive::Polyhedron(PolyhedronShape::new(points, faces))` |
+
+### Different behaviour
+
+- A polyhedron whose faces cross, or touch away from a corner or edge that they share, now throws `OGError` `SelfIntersection`, on `new Solid` and on `rebuild`. `details.faces` holds the two face ids, the lower one first. 3.1.0 accepted such a shape, so a saved polyhedron of this kind no longer opens. Correct its points, or build it from separate solids.
+- The JSON of a shape that you give can have 64 KiB at most, as in 3.1.0. The shape from `getPolyhedron()` carries ids, which count too. A very large shape, of about 600 sides, can thus be built but not given back: `rebuild` throws `LimitExceeded`. To undo an edit of such a solid, use `OpenGeometry.mark()` before it and `rollback()`, which takes the whole document back.
+- The points of a `PlanRegion` are `[x, z]`. Outer rings have a negative signed area and holes a positive one, as in `booleanRegions2D`.
+
+### Check your result
+
+1. The `wedge` above logs `[10, 11, 12, 13]` and a volume of 8.
+2. Rust code compiles after the replacement above.
+
 ## 3.0 to 3.0.1
 
 ### What changed

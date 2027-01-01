@@ -148,6 +148,7 @@
               "opengeometry/api/body",
               "opengeometry/api/wire",
               "opengeometry/api/solid",
+              "opengeometry/api/polyhedron",
               "opengeometry/api/sheet",
               "opengeometry/api/system-assembly"
             ]

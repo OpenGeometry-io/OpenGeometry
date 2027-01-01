@@ -18,6 +18,7 @@ pub enum ErrorCode {
     ToolSharesTargetShape,
     EmptyResult,
     SweepSelfIntersection,
+    SelfIntersection,
     CoverageGap,
     UnresolvedIntersection,
     UnresolvedTessellation,
@@ -65,6 +66,9 @@ pub enum ErrorDetails {
     CoverageGap {
         families: [String; 2],
     },
+    SelfIntersection {
+        faces: [u64; 2],
+    },
     Math {
         math: String,
     },
@@ -105,6 +109,20 @@ impl GraphError {
         }
     }
 
+    pub(crate) fn of_polyhedron(error: GeometryError) -> Self {
+        match error {
+            GeometryError::InvalidGeometry(message)
+            | GeometryError::UnresolvedIntersection(message) => {
+                Self::code(ErrorCode::InvalidParameter, message)
+            }
+            GeometryError::Math(error) => Self::code(
+                ErrorCode::InvalidParameter,
+                format!("polyhedron points are out of range: {error:?}"),
+            ),
+            other => other.into(),
+        }
+    }
+
     pub fn error_code(&self) -> ErrorCode {
         match self {
             Self::Code { code, .. } => *code,
@@ -122,6 +140,7 @@ impl GraphError {
                 GeometryError::UnresolvedIntersection(_) => ErrorCode::UnresolvedIntersection,
                 GeometryError::UnresolvedTessellation(_) => ErrorCode::UnresolvedTessellation,
                 GeometryError::LimitExceeded(_) => ErrorCode::LimitExceeded,
+                GeometryError::SelfIntersection { .. } => ErrorCode::SelfIntersection,
             },
         }
     }
@@ -138,6 +157,9 @@ impl GraphError {
             Self::Geometry(GeometryError::CoverageGap { families }) => ErrorDetails::CoverageGap {
                 families: families.clone(),
             },
+            Self::Geometry(GeometryError::SelfIntersection { faces }) => {
+                ErrorDetails::SelfIntersection { faces: *faces }
+            }
             Self::Geometry(GeometryError::Math(math)) => ErrorDetails::Math {
                 math: format!("{math:?}"),
             },

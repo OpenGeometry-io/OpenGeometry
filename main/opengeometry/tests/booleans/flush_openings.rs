@@ -69,13 +69,13 @@ fn assert_cut(door_centre: f64, door_width: f64, window_centre: f64) {
 }
 
 #[test]
-fn flush_door_and_window_that_failed_in_floorkit_cut_both_openings() {
+fn flush_door_and_window_that_failed_before_cut_both_openings() {
     assert_cut(3.375, 0.85, 4.5);
     assert_cut(3.3753, 0.85, 4.5003);
 }
 
 #[test]
-fn flush_door_and_window_that_passed_in_floorkit_still_cut_both_openings() {
+fn flush_door_and_window_that_passed_before_still_cut_both_openings() {
     assert_cut(2.6875, 2.225, 4.5);
     assert_cut(3.3753, 0.85, 4.5013);
 }

@@ -45,6 +45,12 @@ pub(crate) fn full_planar_extrusion(
     brep: &BrepEnvelope,
 ) -> Result<PrismaticInput<'_>, GeometryError> {
     brep.validate()?;
+    prevalidated_planar_extrusion(brep)
+}
+
+pub(crate) fn prevalidated_planar_extrusion(
+    brep: &BrepEnvelope,
+) -> Result<PrismaticInput<'_>, GeometryError> {
     if !matches!(brep.quality, GeometryQuality::Analytic)
         || brep.topology.faces.len() < 5
         || brep.topology.shells.len() != 1

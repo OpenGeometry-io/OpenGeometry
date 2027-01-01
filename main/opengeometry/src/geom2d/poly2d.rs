@@ -21,14 +21,14 @@ pub(super) fn dot2(a: Pt2, b: Pt2) -> f64 {
 }
 
 pub(crate) fn signed_area2(ring: &[Pt2]) -> f64 {
-    let mut area = 0.0;
-    let count = ring.len();
-    for i in 0..count {
-        let c = ring[i];
-        let n = ring[(i + 1) % count];
-        area += c.x * n.z - n.x * c.z;
-    }
-    area / 2.0
+    let Some(&origin) = ring.first() else {
+        return 0.0;
+    };
+    let from_origin = |point: Pt2| Pt2::new(point.x - origin.x, point.z - origin.z);
+    ring.windows(2)
+        .map(|pair| cross2(from_origin(pair[0]), from_origin(pair[1])))
+        .sum::<f64>()
+        / 2.0
 }
 
 pub(crate) fn segments_cross2(a1: Pt2, a2: Pt2, b1: Pt2, b2: Pt2, eps: f64) -> bool {
@@ -127,14 +127,20 @@ pub(super) fn segment_cross_t2(
     let r = Pt2::new(a2.x - a1.x, a2.z - a1.z);
     let s = Pt2::new(b2.x - b1.x, b2.z - b1.z);
     let denom = cross2(r, s);
-    if denom.abs() <= eps * r.x.hypot(r.z).min(s.x.hypot(s.z)) {
+    let r_len = r.x.hypot(r.z);
+    let s_len = s.x.hypot(s.z);
+    if denom.abs() <= eps * r_len.min(s_len) {
         return None;
     }
     let qp = Pt2::new(b1.x - a1.x, b1.z - a1.z);
     let ta = cross2(qp, s) / denom;
     let tb = cross2(qp, r) / denom;
-    if ta > eps && ta < 1.0 - eps && tb > eps && tb < 1.0 - eps {
-        Some((Pt2::new(a1.x + ta * r.x, a1.z + ta * r.z), ta, tb))
+    let (r_end, s_end) = (eps / r_len, eps / s_len);
+    let from_a2 = cross2(Pt2::new(a2.x - b1.x, a2.z - b1.z), s) / denom;
+    let from_b2 = cross2(Pt2::new(a1.x - b2.x, a1.z - b2.z), r) / denom;
+    if ta > r_end && from_a2 > r_end && tb > s_end && from_b2 > s_end {
+        let point = split_point(a1, a2, r, ta, from_a2, eps);
+        Some((point, ta, tb))
     } else {
         None
     }
@@ -163,7 +169,30 @@ pub(crate) fn winding_number2(p: Pt2, ring: &[Pt2]) -> i32 {
 
 pub(crate) type Edge2 = (Pt2, Pt2);
 
-pub(super) fn point_on_edge_t(a: Pt2, b: Pt2, p: Pt2, eps: f64) -> Option<f64> {
+pub(crate) fn ring_edges(ring: &[Pt2]) -> impl Iterator<Item = Edge2> + '_ {
+    ring.iter()
+        .copied()
+        .zip(ring.iter().copied().cycle().skip(1))
+}
+
+pub(crate) fn edges_enclose2(point: Pt2, edges: &[Edge2]) -> bool {
+    edges
+        .iter()
+        .map(|&(from, to)| {
+            let left = (to.x - from.x) * (point.z - from.z) - (to.z - from.z) * (point.x - from.x);
+            if from.z <= point.z && point.z < to.z && left > 0.0 {
+                1
+            } else if to.z <= point.z && point.z < from.z && left < 0.0 {
+                -1
+            } else {
+                0
+            }
+        })
+        .sum::<i32>()
+        != 0
+}
+
+pub(super) fn point_on_edge_t(a: Pt2, b: Pt2, p: Pt2, eps: f64) -> Option<(Pt2, f64)> {
     let rx = b.x - a.x;
     let rz = b.z - a.z;
     let len2 = rx * rx + rz * rz;
@@ -171,13 +200,25 @@ pub(super) fn point_on_edge_t(a: Pt2, b: Pt2, p: Pt2, eps: f64) -> Option<f64> {
         return None;
     }
     let t = ((p.x - a.x) * rx + (p.z - a.z) * rz) / len2;
-    if t <= eps || t >= 1.0 - eps {
+    let end = eps / len2.sqrt();
+    let from_b = ((b.x - p.x) * rx + (b.z - p.z) * rz) / len2;
+    if t <= end || from_b <= end {
         return None;
     }
-    if (a.x + t * rx - p.x).hypot(a.z + t * rz - p.z) < eps {
-        Some(t)
+    let projected = split_point(a, b, Pt2::new(rx, rz), t, from_b, eps);
+    if (projected.x - p.x).hypot(projected.z - p.z) < eps {
+        Some((projected, t))
     } else {
         None
+    }
+}
+
+fn split_point(a: Pt2, b: Pt2, direction: Pt2, t: f64, from_b: f64, eps: f64) -> Pt2 {
+    let point = Pt2::new(a.x + t * direction.x, a.z + t * direction.z);
+    if (point.x - b.x).hypot(point.z - b.z) <= eps {
+        Pt2::new(b.x - from_b * direction.x, b.z - from_b * direction.z)
+    } else {
+        point
     }
 }
 
@@ -259,4 +300,33 @@ pub(crate) fn crossing_margin(edges: impl Iterator<Item = Edge2>, eps: f64) -> f
     } else {
         f64::INFINITY
     }
+}
+
+pub(crate) fn probe_reach(mid: Pt2, len: f64, most: f64, sub_edges: &[Edge2], eps: f64) -> f64 {
+    let mut clearance = 2.0 * (len * 0.25).min(most);
+    for &(a, b) in sub_edges {
+        if a.x.min(b.x) - mid.x >= clearance
+            || mid.x - a.x.max(b.x) >= clearance
+            || a.z.min(b.z) - mid.z >= clearance
+            || mid.z - a.z.max(b.z) >= clearance
+        {
+            continue;
+        }
+        let distance = distance_to_segment(mid, a, b);
+        if distance > eps && distance < clearance {
+            clearance = distance;
+        }
+    }
+    clearance * 0.5
+}
+
+pub(super) fn distance_to_segment(point: Pt2, a: Pt2, b: Pt2) -> f64 {
+    let along = Pt2::new(b.x - a.x, b.z - a.z);
+    let length_squared = dot2(along, along);
+    let t = if length_squared > 0.0 {
+        (dot2(Pt2::new(point.x - a.x, point.z - a.z), along) / length_squared).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (a.x + t * along.x - point.x).hypot(a.z + t * along.z - point.z)
 }

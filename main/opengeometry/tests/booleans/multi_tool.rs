@@ -1,7 +1,9 @@
 use crate::support::assert_valid_closed;
+use opengeometry::brep::FaceRole;
+use opengeometry::query::PointClassification::{Inside, Outside};
 use opengeometry::world_graph::{
-    CreatingOperation, EditScope, ErrorCode, ErrorDetails, ModifyingOperation, Primitive,
-    Transform, WorldGraph,
+    CopyOptions, CreatingOperation, EditScope, ErrorCode, ErrorDetails, MirrorPlane,
+    ModifyingOperation, OperandSlot, Primitive, Transform, UnsupportedLineage, WorldGraph,
 };
 use opengeometry_test_support::volume;
 use opengeometry_test_support::world_graph::{graph, named};
@@ -227,6 +229,17 @@ fn mixed_cutter_batch_gap_never_falls_back() {
             ],
         }
     );
+    let captured_error = world
+        .operate_with_lineage(
+            "wall",
+            ModifyingOperation::Subtract,
+            &tools,
+            EditScope::Node,
+        )
+        .unwrap_err();
+    assert_eq!(captured_error.error_code(), error.error_code());
+    assert_eq!(captured_error.message(), error.message());
+    assert_eq!(captured_error.details(), error.details());
     assert_eq!(world.revision(), revision);
     assert_eq!(world.node_count(), node_count);
     assert_eq!(world.brep("wall").unwrap().to_json().unwrap(), brep_before);
@@ -293,7 +306,31 @@ fn a_round_opening_crossing_the_end_of_a_notched_wall_builds_with_the_prismatic_
     add_round(&mut world, 4.8, 90.0);
     subtract(&mut world, &["first", "round"]).unwrap();
     assert!(handlers(&world).contains(&"prismatic_curved_boolean".to_string()));
+    let mut captured = wall_with(&OVERLAPPING_DOORS[..1]);
+    add_round(&mut captured, 4.8, 90.0);
+    let (changes, receipt) = captured
+        .operate_with_lineage(
+            "wall",
+            ModifyingOperation::Subtract,
+            &["first".into(), "round".into()],
+            EditScope::Node,
+        )
+        .unwrap();
+    assert_eq!(changes.changed.len(), 1);
+    assert_eq!(changes.changed[0].shape_revision, Some(1));
+    assert_eq!(
+        receipt.unwrap_err(),
+        UnsupportedLineage::PairHandlers(vec!["prismatic_curved_boolean".into()])
+    );
+    assert_eq!(
+        world.report("wall").unwrap(),
+        captured.report("wall").unwrap()
+    );
     let body = world.brep("wall").unwrap();
+    assert_eq!(
+        body.to_json().unwrap(),
+        captured.brep("wall").unwrap().to_json().unwrap()
+    );
     assert_valid_closed(&body, 1, "notched wall");
     let segment = 0.16 * (0.5_f64).acos() - 0.2 * 0.12_f64.sqrt();
     let opening = (std::f64::consts::PI * 0.16 - segment) * 0.3;
@@ -340,9 +377,201 @@ fn intermediate_empty_two_tool_intersect_gives_empty_result() {
         )
         .unwrap_err();
     assert_eq!(error.error_code(), ErrorCode::EmptyResult, "{error:?}");
+    let opted_in_error = world
+        .operate_with_lineage(
+            "target",
+            ModifyingOperation::Intersect,
+            &["far".into(), "near".into()],
+            EditScope::Node,
+        )
+        .unwrap_err();
+    assert_eq!(opted_in_error.error_code(), error.error_code());
+    assert_eq!(opted_in_error.message(), error.message());
+    assert_eq!(opted_in_error.details(), error.details());
+    assert!(world.report("target").unwrap().is_none());
     assert_eq!(world.revision(), revision);
     assert_eq!(
         world.brep("target").unwrap().to_json().unwrap(),
         brep_before
     );
+}
+
+#[test]
+fn graph_lineage_tracks_two_hosted_openings_through_serial_execution() {
+    let tools = ["first", "second"].map(String::from);
+    let mut ordinary = wall_with(&OBLIQUE_OPENINGS);
+    let mut captured = wall_with(&OBLIQUE_OPENINGS);
+    let ordinary_changes = ordinary
+        .operate(
+            "wall",
+            ModifyingOperation::Subtract,
+            &tools,
+            EditScope::Node,
+        )
+        .unwrap();
+    let (changes, receipt) = captured
+        .operate_with_lineage(
+            "wall",
+            ModifyingOperation::Subtract,
+            &tools,
+            EditScope::Node,
+        )
+        .unwrap();
+    let receipt = receipt.unwrap();
+    assert_eq!(ordinary_changes, changes);
+    assert_eq!(captured.revision(), ordinary.revision());
+    assert_eq!(
+        captured.report("wall").unwrap(),
+        ordinary.report("wall").unwrap()
+    );
+    assert_eq!(
+        captured.brep("wall").unwrap().to_json().unwrap(),
+        ordinary.brep("wall").unwrap().to_json().unwrap()
+    );
+    let wall = captured.brep("wall").unwrap();
+    assert_valid_closed(&wall, 1, "wall with both openings");
+    for p in [[-2.75, 1.93, 0.0], [2.25, 1.93, 0.0]] {
+        assert_eq!(captured.classify_point("wall", p).unwrap(), Outside);
+    }
+    assert_eq!(
+        captured.classify_point("wall", [0.0, 1.5, 0.0]).unwrap(),
+        Inside
+    );
+    assert_eq!(receipt.schema_version, 1);
+    assert_eq!(receipt.operation, ModifyingOperation::Subtract);
+    assert_eq!(handlers(&captured), ["subtract_planar_polyhedra"; 2]);
+    assert_eq!(
+        receipt.output.shape_id,
+        *captured.node("wall").unwrap().shape.as_ref().unwrap()
+    );
+    assert_eq!(
+        receipt.output.shape_revision,
+        captured.shape("wall").unwrap().revision
+    );
+    assert_eq!(receipt.output.brep_id, wall.id);
+    assert_ne!(receipt.output.brep_id, receipt.output.shape_id);
+    assert_eq!(receipt.faces.len(), wall.topology.faces.len());
+    let wall_json: serde_json::Value = serde_json::from_str(&wall.to_json().unwrap()).unwrap();
+    for face in &receipt.faces {
+        assert_eq!(
+            face.face.key,
+            wall_json["topology"]["faces"][face.face.id as usize]["key"]
+                .as_str()
+                .unwrap()
+        );
+    }
+    assert!(receipt.faces.iter().any(|face| face
+        .origins
+        .iter()
+        .any(|origin| { origin.slot == OperandSlot::Stock })));
+    assert!(receipt
+        .faces
+        .iter()
+        .any(|face| face.origins.iter().any(|origin| {
+            origin.slot == OperandSlot::Tool(0)
+                && origin.introduced == FaceRole::Cut
+                && origin.latest == FaceRole::Split
+        })));
+    assert!(receipt
+        .faces
+        .iter()
+        .any(|face| face.origins.iter().any(|origin| {
+            origin.slot == OperandSlot::Tool(1)
+                && origin.introduced == FaceRole::Cut
+                && origin.latest == FaceRole::Cut
+        })));
+}
+
+#[test]
+fn graph_lineage_keeps_distinct_instances_and_authored_revisions() {
+    let mut world = wall_with(&OBLIQUE_OPENINGS[..1]);
+    world
+        .instance(
+            "first",
+            CopyOptions {
+                og_id: Some("second".into()),
+                ..CopyOptions::default()
+            },
+        )
+        .unwrap();
+    world
+        .transform(
+            "second",
+            Transform::Translate {
+                offset: [5.0, 0.0, 0.0],
+            },
+        )
+        .unwrap();
+    let tool_body = world.brep("first").unwrap();
+    let tool_faces: serde_json::Value =
+        serde_json::from_str(&tool_body.to_json().unwrap()).unwrap();
+    let (_, receipt) = world
+        .operate_with_lineage(
+            "wall",
+            ModifyingOperation::Subtract,
+            &["second".into(), "first".into()],
+            EditScope::Node,
+        )
+        .unwrap();
+    let receipt = receipt.unwrap();
+    assert_eq!(
+        receipt
+            .inputs
+            .iter()
+            .map(|input| (input.slot, input.og_id.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (OperandSlot::Stock, "wall"),
+            (OperandSlot::Tool(0), "second"),
+            (OperandSlot::Tool(1), "first")
+        ]
+    );
+    let second = &receipt.inputs[1];
+    let first = &receipt.inputs[2];
+    assert_eq!(second.shape_id, first.shape_id);
+    for input in [first, second] {
+        assert_eq!(input.shape_revision, tool_body.revision);
+        assert_eq!(input.mapped_brep_id, tool_body.id);
+        assert_eq!(input.mapped_brep_revision, tool_body.revision + 1);
+    }
+    for (slot, prefix) in [(OperandSlot::Tool(0), ""), (OperandSlot::Tool(1), "first:")] {
+        let origins: Vec<_> = receipt
+            .faces
+            .iter()
+            .flat_map(|face| &face.origins)
+            .filter(|origin| origin.slot == slot)
+            .collect();
+        assert!(!origins.is_empty());
+        for origin in origins {
+            let key = tool_faces["topology"]["faces"][origin.authored_face.id as usize]["key"]
+                .as_str()
+                .unwrap();
+            assert_eq!(origin.authored_face.key, key);
+            assert_eq!(origin.mapped_face.id, origin.authored_face.id);
+            assert_eq!(origin.mapped_face.key, format!("{prefix}{key}"));
+        }
+    }
+    world
+        .mirror(
+            "first",
+            MirrorPlane {
+                origin: [0.0; 3],
+                normal: [1.0, 0.0, 0.0],
+            },
+            EditScope::AllInstances,
+        )
+        .unwrap();
+    assert_eq!(
+        world.shape("first").unwrap().revision,
+        first.shape_revision + 1
+    );
+    assert_eq!(
+        world.shape("second").unwrap().revision,
+        second.shape_revision + 1
+    );
+    assert_eq!(
+        world.shape("wall").unwrap().revision,
+        receipt.output.shape_revision
+    );
+    assert_eq!(first.shape_revision, tool_body.revision);
 }

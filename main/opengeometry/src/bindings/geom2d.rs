@@ -74,6 +74,17 @@ impl OGWorldGraph {
         serde_json::to_string(&regions).map_err(errors::serialization)
     }
 
+    #[wasm_bindgen(js_name = booleanCurvedRegions2DPacked)]
+    pub fn boolean_curved_regions_2d_packed(
+        &self,
+        a: Vec<f64>,
+        b: Vec<f64>,
+        operation: &str,
+    ) -> Result<Vec<f64>, JsValue> {
+        let regions = packed_curved_regions(&a, &b, operation).map_err(errors::json)?;
+        Ok(packed(&regions))
+    }
+
     #[wasm_bindgen(js_name = insetCurvedRegion2D)]
     pub fn inset_curved_region_2d(
         &self,
@@ -295,14 +306,142 @@ fn curved_regions(
     let operation = operation_of(operation)?;
     let a: Vec<CurveRegion2> = parsed(a_json)?;
     let b: Vec<CurveRegion2> = parsed(b_json)?;
+    curved_boolean(&a, &b, operation)
+}
+
+fn packed_curved_regions(
+    a: &[f64],
+    b: &[f64],
+    operation: &str,
+) -> Result<Vec<CurveRegion2>, GraphError> {
+    let operation = operation_of(operation)?;
+    let a = Packed::new(a).regions()?;
+    let b = Packed::new(b).regions()?;
+    curved_boolean(&a, &b, operation)
+}
+
+fn curved_boolean(
+    a: &[CurveRegion2],
+    b: &[CurveRegion2],
+    operation: PlanarBooleanOp,
+) -> Result<Vec<CurveRegion2>, GraphError> {
     check_size(
         a.iter()
-            .chain(&b)
+            .chain(b)
             .map(|region| region.outer.len() + region.holes.iter().map(Vec::len).sum::<usize>())
             .sum(),
         "Boolean region edges",
     )?;
-    boolean_curved_regions(&a, &b, operation, REGION_TOLERANCE).map_err(GraphError::from)
+    boolean_curved_regions(a, b, operation, REGION_TOLERANCE).map_err(GraphError::from)
+}
+
+struct Packed<'a> {
+    values: &'a [f64],
+    at: usize,
+}
+
+impl<'a> Packed<'a> {
+    fn new(values: &'a [f64]) -> Self {
+        Self { values, at: 0 }
+    }
+
+    fn next(&mut self) -> Result<f64, GraphError> {
+        let value = self.values.get(self.at).copied().ok_or_else(malformed)?;
+        self.at += 1;
+        Ok(value)
+    }
+
+    fn count(&mut self) -> Result<usize, GraphError> {
+        let value = self.next()?;
+        if value.fract() != 0.0 || value < 0.0 || value > self.values.len() as f64 {
+            return Err(malformed());
+        }
+        Ok(value as usize)
+    }
+
+    fn pair(&mut self) -> Result<[f64; 2], GraphError> {
+        Ok([self.next()?, self.next()?])
+    }
+
+    fn edge(&mut self) -> Result<CurveEdge2, GraphError> {
+        let kind = self.next()?;
+        if kind == 0.0 {
+            return Ok(CurveEdge2::Line {
+                from: self.pair()?,
+                to: self.pair()?,
+            });
+        }
+        if kind == 1.0 {
+            return Ok(CurveEdge2::Arc {
+                center: self.pair()?,
+                radius: self.next()?,
+                start_angle: self.next()?,
+                sweep_angle: self.next()?,
+            });
+        }
+        Err(malformed())
+    }
+
+    fn ring(&mut self) -> Result<Vec<CurveEdge2>, GraphError> {
+        (0..self.count()?).map(|_| self.edge()).collect()
+    }
+
+    fn region(&mut self) -> Result<CurveRegion2, GraphError> {
+        let holes = self.count()?;
+        let outer = self.ring()?;
+        let holes = (0..holes).map(|_| self.ring()).collect::<Result<_, _>>()?;
+        Ok(CurveRegion2 { outer, holes })
+    }
+
+    fn regions(mut self) -> Result<Vec<CurveRegion2>, GraphError> {
+        let regions = (0..self.count()?)
+            .map(|_| self.region())
+            .collect::<Result<_, _>>()?;
+        if self.at != self.values.len() {
+            return Err(malformed());
+        }
+        Ok(regions)
+    }
+}
+
+fn malformed() -> GraphError {
+    GraphError::code(
+        ErrorCode::InvalidParameter,
+        "packed curved regions are malformed",
+    )
+}
+
+fn packed(regions: &[CurveRegion2]) -> Vec<f64> {
+    let mut values = vec![regions.len() as f64];
+    for region in regions {
+        values.push(region.holes.len() as f64);
+        for ring in std::iter::once(&region.outer).chain(&region.holes) {
+            values.push(ring.len() as f64);
+            for edge in ring {
+                match edge {
+                    CurveEdge2::Line { from, to } => {
+                        values.extend([0.0, from[0], from[1], to[0], to[1]]);
+                    }
+                    CurveEdge2::Arc {
+                        center,
+                        radius,
+                        start_angle,
+                        sweep_angle,
+                    } => {
+                        values.extend([
+                            1.0,
+                            center[0],
+                            center[1],
+                            *radius,
+                            *start_angle,
+                            *sweep_angle,
+                        ]);
+                    }
+                }
+            }
+        }
+    }
+    values
 }
 
 fn curved_inset(region_json: &str, distance: f64) -> Result<Vec<CurveRegion2>, GraphError> {

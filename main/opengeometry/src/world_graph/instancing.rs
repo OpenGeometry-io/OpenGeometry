@@ -7,7 +7,6 @@ use super::node::Node;
 use super::shape_store::Shape;
 use crate::brep::Similarity3;
 use serde::{Deserialize, Deserializer, Serialize};
-use std::sync::Arc;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -108,11 +107,9 @@ impl WorldGraph {
             draft.shapes.insert(
                 shape_id.clone(),
                 Shape {
-                    brep: Arc::new(brep),
-                    revision: 0,
-                    users: 1,
                     edge_keys: old_shape.edge_keys,
-                    report: None,
+                    polyhedron: old_shape.polyhedron,
+                    ..Shape::new(brep)
                 },
             );
             draft.add_node(&id, handle, &parent, local, Some(shape_id), original.kind);
@@ -150,11 +147,9 @@ impl WorldGraph {
             draft.shapes.insert(
                 new_shape_id.clone(),
                 Shape {
-                    brep: Arc::new(brep),
-                    revision: 0,
-                    users: 1,
                     edge_keys: old_shape.edge_keys,
-                    report: None,
+                    polyhedron: old_shape.polyhedron,
+                    ..Shape::new(brep)
                 },
             );
             draft

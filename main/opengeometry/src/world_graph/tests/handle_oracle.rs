@@ -1,6 +1,7 @@
 use super::support::{agrees, cuboid, graph};
 use crate::world_graph::node::NodeKind;
 use crate::world_graph::{ChangeSet, CopyOptions, CreateOptions, WorldGraph};
+use std::collections::{BTreeMap, BTreeSet};
 
 struct Random(u64);
 
@@ -116,11 +117,22 @@ impl Run {
 
     fn check_sample(&mut self, count: usize) {
         assert_eq!(self.world.handles.len(), self.world.nodes.len());
+        assert_eq!(self.world.shape_nodes, shape_users(&self.world));
         for _ in 0..count {
             let (handle, generation) = self.issued[self.random.below(self.issued.len())];
             agrees(&self.world, handle, generation);
         }
     }
+}
+
+fn shape_users(world: &WorldGraph) -> BTreeMap<String, BTreeSet<String>> {
+    let mut users: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (id, node) in &world.nodes {
+        if let Some(shape) = &node.shape {
+            users.entry(shape.clone()).or_default().insert(id.clone());
+        }
+    }
+    users
 }
 
 fn copy_into(parent: Option<String>) -> CopyOptions {
@@ -164,6 +176,10 @@ fn indexed_lookup_matches_a_scan_on_a_random_graph_of_ten_thousand_nodes() {
     }
     let live = run.world.nodes.values().count();
     assert_eq!(run.world.handles.len(), live);
+    assert_eq!(run.world.shape_nodes, shape_users(&run.world));
+    for shape in run.world.shapes.shapes.values() {
+        shape.brep.validate().unwrap();
+    }
     assert!(live >= 10_000);
     assert!(run.issued.len() > live);
 }

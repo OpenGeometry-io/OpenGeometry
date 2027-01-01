@@ -81,6 +81,11 @@ fn dto_carries_the_code_and_details_of_every_geometry_error_variant() {
             "LimitExceeded",
             json!({}),
         ),
+        (
+            GeometryError::SelfIntersection { faces: [4, 7] },
+            "SelfIntersection",
+            json!({"faces": [4, 7]}),
+        ),
     ];
     for (error, code, details) in cases {
         let value = serde_json::to_value(dto(GraphError::Geometry(error.clone()))).unwrap();
@@ -255,5 +260,30 @@ fn display_buckets_reports_the_kernel_floor_and_static_bucket() {
     assert_eq!(
         buckets["static"].as_f64().unwrap().to_bits(),
         bucket.to_bits()
+    );
+}
+
+#[test]
+fn node_payload_keeps_its_exact_bytes() {
+    let mut binding = OGWorldGraph::new(
+        r#"{"geometric":1e-8,"intersection":1e-9,"tessellation":0.01,"exchange":1e-6}"#,
+    )
+    .unwrap();
+    binding
+        .create_system_assembly(r#"{"ogId":"room"}"#)
+        .unwrap();
+    binding
+        .create_primitive(
+            r#"{"kind":"Cuboid","width":1,"height":1,"depth":1}"#,
+            r#"{"ogId":"cube","parent":"room"}"#,
+        )
+        .unwrap();
+    assert_eq!(
+        binding.node("room").unwrap(),
+        r#"{"bodyType":null,"children":["cube"],"generation":0,"handle":0,"kind":"SystemAssembly","ogId":"room","parent":null,"shapeId":null,"shapeRevision":null}"#
+    );
+    assert_eq!(
+        binding.node("cube").unwrap(),
+        r#"{"bodyType":"Solid","children":[],"generation":1,"handle":1,"kind":"Body","ogId":"cube","parent":"room","shapeId":"shape-0","shapeRevision":0}"#
     );
 }

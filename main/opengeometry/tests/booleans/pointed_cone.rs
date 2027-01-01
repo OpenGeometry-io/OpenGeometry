@@ -110,9 +110,9 @@ fn pointed_cone_cut_off_its_axis_keeps_the_generic_coverage_gap() {
 }
 
 #[test]
-fn pointed_cone_minus_floorkit_section_clipper_refuses_with_coverage_gap_and_families() {
+fn pointed_cone_minus_section_clipper_refuses_with_coverage_gap_and_families() {
     let clipper =
-        BrepEnvelope::from_json(include_str!("fixtures/floorkit-section-clipper.json")).unwrap();
+        BrepEnvelope::from_json(include_str!("fixtures/section-half-space-clipper.json")).unwrap();
     for (name, radii) in [("apex up", APEX_UP), ("apex down", APEX_DOWN)] {
         let mut world = graph();
         world.create_primitive(cone(radii), named("cone")).unwrap();

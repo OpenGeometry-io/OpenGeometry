@@ -8,9 +8,103 @@ All notable changes to the `opengeometry` package are in this file. The format f
 
 ### Added
 
+- `KERNEL_BUILD_ID` is the SHA-256 of the `opengeometry_bg.wasm` the package ships, as 64
+  lowercase hex digits. The build writes it in, so it is read without `OpenGeometry.create` and
+  without a fetch, in Node and in a browser bundle. Two builds of the same source give the same
+  ID, and a WebAssembly file that differs in one byte gives another, even when the package
+  version is the same. Key results derived from the kernel on it. Import it from `opengeometry`,
+  or from `opengeometry/build-id`, which loads no other module.
+- A polyhedron keeps its shape. `OG_PRIMITIVE_POLYHEDRON` takes optional `holes`, `faceIds` and
+  `cornerIds`, so a face can have holes, such as the top of a box around a courtyard.
+  `solid.getPolyhedron()` returns the shape as a `PolyhedronShape`. Copies, `transform`,
+  `mirror` and a save as JSON keep each id on its face and corner.
+- Five queries for solids with flat faces: `sectionAtHeight`, `planOutline`, `heightBounds`,
+  `planarVolume` and `polyhedronFaces` on `Solid`. `OpenGeometry.polyhedronSectionAtHeight`,
+  `polyhedronPlanOutline`, `polyhedronHeightBounds`, `polyhedronVolume` and `polyhedronFaces`
+  give the same answers for a shape, with no body in the document. New types: `PlanRegion`,
+  `HeightBounds` and `PolyhedronFace`.
+- `solid.editPolyhedron(edit)` and `OpenGeometry.editPolyhedron(shape, edit)` move a face, an edge
+  or a corner, extrude a face, or split one. A face that bends is folded into flat pieces, and
+  neighbours that come into one plane are merged. Faces and corners that stay keep their ids, and
+  the report names the created, removed, merged and folded faces. New types: `PolyhedronEdit`,
+  `CornerOrEdgePoint`, `PolyhedronEditResult` and `PolyhedronEditReport`.
 - Revolve accepts an optional signed `angle` in radians for exact capped partial turns.
   Line-and-arc profiles retain analytic plane, cylinder, cone, sphere and torus faces.
   Omitting the angle preserves the existing full-turn behavior.
+
+### Changed
+
+- A polyhedron whose faces cross or touch throws `SelfIntersection` on create and rebuild, also
+  when it comes from a saved shape. `details.faces` holds the two face ids, the lower one first.
+  3.1.0 accepted it.
+- Rust crate: `Primitive::Polyhedron` holds a `PolyhedronShape` in place of `points` and `faces`.
+  See "Unreleased" in [MIGRATION.md](./MIGRATION.md).
+
+### Fixed
+
+- Subtracting boxes that touch along full faces, in a pair, a row or a 2 × 2 grid, from a prism
+  that is not a cuboid, or a box from a solid with a flat face split in two coplanar parts, no
+  longer fails with "layered planar cap has no source face".
+- Planar faces that meet in one corner over smooth edges get one shared normal there. With four
+  or more faces each face had another normal, and a faceted curved surface showed light and dark
+  facets. Each face counts by its angle at the corner, and a sharp edge divides the faces.
+- A union, intersection or subtraction of two flat-faced solids with parallel faces a few
+  nanometres apart gives a closed solid. It failed with an open boundary, a nonmanifold edge or a
+  coverage gap. One distance, a quarter of the geometric accuracy, now decides both that two faces
+  are in one plane and that two points are one point.
+- `offsetPolylineRegions` with a closed path 1 km or more from the origin no longer gives a
+  winding error for a small shape. The area of an outline with lines and arcs is measured from
+  its own first corner, not from the origin of the world.
+- A box cut of a flat-faced solid that was almost square to the box, such as a slab with one
+  corner 0.00005 mm off, threw `UnresolvedIntersection`. So did a cut of a square solid with two
+  of its own edges closer together than the tolerance. Both cuts now give a solid. A box that
+  only touches such a solid, or is flush with one of its faces, can still be refused.
+- A union, intersection or subtraction of two flat shapes failed with an open boundary when an
+  edge of one passed within a few micrometres of a corner of the other. It now gives the regions,
+  or none when the shapes only touch.
+- A union, intersection or subtraction of two flat shapes whose edges lie within the tolerance of
+  each other, while a corner is further apart, failed with an open boundary. When every corner was
+  further apart, the result could hold the shape twice. Both now give the regions once, such as
+  for a rectangle and a copy with one corner 0.0008 mm off in each direction.
+- A thin rest of one flat operation, a few thousandths of a millimetre wide, could fail with an
+  open boundary in the next operation, such as when `A` minus `B` was joined with `B` again. It
+  now gives the regions.
+- `planOutline` and `polyhedronPlanOutline` failed with an open boundary for a solid with two
+  parts over each other whose edges lie within the tolerance in plan, while a corner is further
+  apart. They now give the outline. The sections of `sectionAtHeight` and of a cut between solids
+  with flat faces use the same repair.
+- `booleanRegions2D` no longer fails when outlines with near edges are combined one after the
+  other: a gap narrower than the rounding of the coordinates no longer leaves the boundary open,
+  corners within the tolerance are joined only where no other corner lies between them, and small
+  areas far from the origin keep their sign.
+
+## [3.1.0] - 2026-12-09
+
+3.1.0 adds face lineage for booleans, face receipts for extrusions and a model unit for STEP and
+IFC export. Code written for 3.0.1 runs unchanged.
+
+### Added
+
+- `solid.operateWithLineage(kind, { tools, instances? })` runs a union, subtraction or
+  intersection and returns a `BooleanLineageReceipt`: for each face of the result, the stock or
+  tool faces it came from and their roles. When the operation has no lineage, `receipt` is `null`
+  and `unavailable` gives the reason. `receipt.isCurrent()` and `receipt.isSourceCurrent(slot)`
+  say whether the recorded bodies are still live and unchanged.
+- `Solid.createExtrusionWithReceipt({ profile, holes?, distance }, options?)` returns the solid
+  and an `ExtrusionReceipt` with the IDs of the start cap, the end cap and the side face of each
+  profile and hole edge. A whole-circle ring reports `CircleUnavailable` for its sides.
+- `OpenGeometry.exportStep` takes `modelUnit`, `'metre'` (default) or `'millimetre'`, the unit
+  the bodies are built in. A body built in millimetres and written to a millimetre file keeps
+  its numbers.
+- `OpenGeometry.exportIfcBody(solid, { modelUnit })` scales a body built in millimetres to
+  metres.
+
+### Fixed
+
+- A body built in millimetres and exported to STEP in millimetres came out 1000 times too
+  large. Pass `modelUnit: 'millimetre'`.
+- A union where a short edge met the end of a long one threw `InvalidTopology` ("open
+  boundary"), both in `OpenGeometry.booleanRegions2D` and for planar solids. It builds.
 
 ## [3.0.1] - 2026-11-17
 

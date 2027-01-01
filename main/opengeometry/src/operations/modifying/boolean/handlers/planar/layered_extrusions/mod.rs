@@ -1,6 +1,6 @@
 mod regions;
 
-use super::facets::{coverage, finish, PlanarFacets};
+use super::facets::{coverage, finish, one_point, PlanarFacets};
 use crate::brep::{
     unit, Accuracy, BrepEnvelope, CurveGeometry, FaceProvenance, FaceRole, FaceSource, Frame3,
     GeometryError, SurfaceGeometry,
@@ -8,7 +8,7 @@ use crate::brep::{
 use crate::geom2d::{Pt2, RingRegion};
 use crate::math::{cross, dot, scale, sub, Point3};
 use crate::operations::modifying::boolean::operands::{
-    all_planar, brep_face_source, full_planar_extrusion,
+    all_planar, brep_face_source, prevalidated_planar_extrusion,
 };
 use crate::operations::modifying::boolean::types::{BooleanOp, BooleanResult};
 use crate::query::face_contains_uv;
@@ -27,8 +27,7 @@ pub(crate) fn subtract_layered_extrusions(
     cutter: &BrepEnvelope,
     id: String,
 ) -> Result<BooleanResult, GeometryError> {
-    host.validate()?;
-    let b = full_planar_extrusion(cutter)?;
+    let b = prevalidated_planar_extrusion(cutter)?;
     if !all_planar(host)
         || host
             .geometry
@@ -162,26 +161,18 @@ fn cap(
     };
     for region in regions {
         let sample = region_sample(region)?;
-        let mut selected = None;
-        for &(brep, role) in source_breps {
-            let sources = cap_sources(
-                brep,
-                base.point([sample.x, sample.z, level]),
-                frame.z,
-                role == FaceRole::Cut,
-                facets.accuracy.intersection,
-            )?;
-            if !sources.is_empty() {
-                selected = Some((sources, role));
-                break;
-            }
-        }
-        let (sources, role) = selected.ok_or_else(|| {
+        let (sources, role) = region_sources(
+            source_breps,
+            base.point([sample.x, sample.z, level]),
+            frame.z,
+            one_point(facets.accuracy),
+        )?
+        .ok_or_else(|| {
             GeometryError::InvalidTopology(format!(
                 "layered planar cap has no source face at level {level}"
             ))
         })?;
-        let mut outer = split_ring(&region.outer, vertices, facets.accuracy.geometric / 4.0)
+        let mut outer = split_ring(&region.outer, vertices, one_point(facets.accuracy))
             .into_iter()
             .map(|point| base.point([point.x, point.z, level]))
             .collect::<Vec<_>>();
@@ -189,7 +180,7 @@ fn cap(
             .holes
             .iter()
             .map(|ring| {
-                split_ring(ring, vertices, facets.accuracy.geometric / 4.0)
+                split_ring(ring, vertices, one_point(facets.accuracy))
                     .into_iter()
                     .map(|point| base.point([point.x, point.z, level]))
                     .collect::<Vec<_>>()
@@ -257,11 +248,30 @@ fn region_sample(region: &RingRegion) -> Result<Pt2, GeometryError> {
     ))
 }
 
+fn region_sources(
+    source_breps: &[(&BrepEnvelope, FaceRole)],
+    point: Point3,
+    outward: Point3,
+    tolerance: f64,
+) -> Result<Option<(Vec<FaceSource>, FaceRole)>, GeometryError> {
+    for containment in [Some(true), None] {
+        for &(brep, role) in source_breps {
+            let cut = role == FaceRole::Cut;
+            let sources = cap_sources(brep, point, outward, cut, containment, tolerance)?;
+            if !sources.is_empty() {
+                return Ok(Some((sources, role)));
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn cap_sources(
     brep: &BrepEnvelope,
     point: Point3,
     outward: Point3,
     cut: bool,
+    containment: Option<bool>,
     tolerance: f64,
 ) -> Result<Vec<FaceSource>, GeometryError> {
     let mut sources = Vec::new();
@@ -283,7 +293,7 @@ fn cap_sources(
         if (cut && alignment > -1.0 + 1.0e-10) || (!cut && alignment < 1.0 - 1.0e-10) {
             continue;
         }
-        if face_contains_uv(brep, face, [local[0], local[1]])? == Some(true) {
+        if face_contains_uv(brep, face, [local[0], local[1]])? == containment {
             sources.push(brep_face_source(brep, face.id));
         }
     }
@@ -387,7 +397,7 @@ fn side_faces(
     } = *slab;
     for region in regions {
         for ring in std::iter::once(&region.outer).chain(&region.holes) {
-            let ring = split_ring(ring, vertices, facets.accuracy.geometric / 4.0);
+            let ring = split_ring(ring, vertices, one_point(facets.accuracy));
             for index in 0..ring.len() {
                 let from = ring[index];
                 let to = ring[(index + 1) % ring.len()];
@@ -408,8 +418,8 @@ fn side_faces(
                     ],
                     0.25,
                 );
-                let a_sources = side_sources(a, midpoint, normal, facets.accuracy.intersection)?;
-                let b_sources = side_sources(b, midpoint, normal, facets.accuracy.intersection)?;
+                let a_sources = side_sources(a, midpoint, normal, one_point(facets.accuracy))?;
+                let b_sources = side_sources(b, midpoint, normal, one_point(facets.accuracy))?;
                 let is_cut = a_sources.is_empty() && !b_sources.is_empty();
                 let sources = if is_cut { b_sources } else { a_sources };
                 if sources.is_empty() {

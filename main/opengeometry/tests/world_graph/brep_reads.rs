@@ -351,3 +351,101 @@ fn brep_reads_leave_graph_state_unchanged() {
     world.face_normal_at("moved", 99, [0.0; 3]).unwrap_err();
     assert_eq!(state(&world, revision), before);
 }
+
+fn keyed_read(world: &WorldGraph, id: &str) -> (String, String) {
+    (
+        world.world_brep_key(id).unwrap(),
+        world.placed_brep(id).unwrap().to_json().unwrap(),
+    )
+}
+
+#[test]
+fn world_brep_key_changes_with_the_shape_and_every_ancestor_and_not_with_an_unrelated_edit() {
+    let mut world = graph();
+    assembly_at(&mut world, "site", [10.0, 0.0, 0.0]);
+    world
+        .create_primitive(box_primitive(), child_of("site", "body"))
+        .unwrap();
+    world
+        .create_primitive(box_primitive(), named("other"))
+        .unwrap();
+    let first = world.world_brep_key("body").unwrap();
+    world
+        .transform(
+            "other",
+            Transform::Translate {
+                offset: [0.0, 4.0, 0.0],
+            },
+        )
+        .unwrap();
+    assert_eq!(world.world_brep_key("body").unwrap(), first);
+    world
+        .transform(
+            "site",
+            Transform::Translate {
+                offset: [0.0, 0.0, 1.0],
+            },
+        )
+        .unwrap();
+    let moved = world.world_brep_key("body").unwrap();
+    assert_ne!(moved, first);
+    let cuboid = Primitive::Cuboid {
+        width: 3.0,
+        height: 2.0,
+        depth: 2.0,
+    };
+    world
+        .rebuild_primitive("body", cuboid, EditScope::Node)
+        .unwrap();
+    assert_ne!(world.world_brep_key("body").unwrap(), moved);
+}
+
+#[test]
+fn equal_world_brep_keys_give_byte_equal_world_breps_across_a_rollback() {
+    let mut world = graph();
+    assembly_at(&mut world, "site", [10.0, 0.0, 0.0]);
+    world
+        .create_primitive(box_primitive(), child_of("site", "body"))
+        .unwrap();
+    let before = keyed_read(&world, "body");
+    let mark = world.mark().unwrap();
+    world
+        .transform(
+            "site",
+            Transform::Scale {
+                factor: 2.0,
+                pivot: None,
+            },
+        )
+        .unwrap();
+    let cuboid = Primitive::Cuboid {
+        width: 3.0,
+        height: 2.0,
+        depth: 2.0,
+    };
+    world
+        .rebuild_primitive("body", cuboid.clone(), EditScope::Node)
+        .unwrap();
+    let after = keyed_read(&world, "body");
+    assert_ne!(after, before);
+    world.rollback(mark).unwrap();
+    assert_eq!(keyed_read(&world, "body"), before);
+    world
+        .rebuild_primitive("body", cuboid, EditScope::Node)
+        .unwrap();
+    let rebuilt = keyed_read(&world, "body");
+    assert_ne!(rebuilt.0, after.0);
+    assert_ne!(rebuilt.1, after.1);
+}
+
+#[test]
+fn world_brep_key_refuses_an_assembly_and_an_unknown_node_as_the_world_brep_does() {
+    let mut world = graph();
+    assembly_at(&mut world, "site", [1.0, 0.0, 0.0]);
+    for id in ["site", "missing"] {
+        assert_eq!(
+            world.world_brep_key(id).unwrap_err().error_code(),
+            world.placed_brep(id).unwrap_err().error_code()
+        );
+    }
+}

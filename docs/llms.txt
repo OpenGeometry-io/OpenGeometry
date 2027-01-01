@@ -74,6 +74,7 @@ Points and vectors are `[x, y, z]` arrays, units are metres and Y is up. Await `
 - [Body methods](https://docs.opengeometry.io/opengeometry/api/body.md): The methods and fields that Wire, Solid and Sheet share, with the types Measure, Validity, MirrorPlane, PointClassification and BodyEventMap.
 - [Wire](https://docs.opengeometry.io/opengeometry/api/wire.md): A body of lines and arcs, open or closed, with no faces.
 - [Solid](https://docs.opengeometry.io/opengeometry/api/solid.md): A body of closed faces around a volume, with booleans, shell and the boolean report.
+- [Polyhedron](https://docs.opengeometry.io/opengeometry/api/polyhedron.md): The shape of a flat-faced solid with holes and stable ids, its edits, and its section, plan outline, heights, volume and face list.
 - [Sheet](https://docs.opengeometry.io/opengeometry/api/sheet.md): A body of faces that enclose no volume, made by an open-ended sweep.
 - [SystemAssembly](https://docs.opengeometry.io/opengeometry/api/system-assembly.md): A node that groups bodies and other assemblies, with its own placement.
 

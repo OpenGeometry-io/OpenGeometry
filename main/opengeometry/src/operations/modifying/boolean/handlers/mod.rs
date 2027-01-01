@@ -14,6 +14,7 @@ mod sphere_sphere;
 mod vertical_arc_extrusion;
 
 pub use boxes::boolean_boxes;
+pub(super) use boxes::prevalidated_boolean_boxes;
 pub(super) use coincident::coincident_boolean;
 pub(super) use containment::{
     analytic_containment_boolean, conic_box_containment, conic_containment_boolean,
@@ -32,7 +33,7 @@ pub(super) use generic::{
 };
 pub(super) use planar::{boolean_planar_polyhedra, subtract_layered_extrusions};
 pub(super) use planar_extrusions::boolean_planar_extrusions;
-pub(super) use rectilinear::boolean_rectilinear;
+pub(super) use rectilinear::{boolean_rectilinear, prevalidated_boolean_rectilinear};
 pub(super) use sphere_box::sphere_box_boolean;
 pub(super) use sphere_cylinder::sphere_cylinder_boolean;
 pub use sphere_sphere::boolean_spheres;

@@ -34,6 +34,7 @@ pub(super) struct Candidate<'a> {
     pub(super) next_generation: u32,
     pub(super) next_og_ids: IdCounters,
     pub(super) affected: BTreeSet<String>,
+    pub(super) validated: Vec<Arc<BrepEnvelope>>,
 }
 
 pub(super) struct Edits {
@@ -163,26 +164,27 @@ impl Candidate<'_> {
         Ok((handle, generation))
     }
 
+    pub(super) fn note_validated(&mut self, shape_id: &str) {
+        if let Some(shape) = self.shapes.get(shape_id) {
+            let brep = Arc::clone(&shape.brep);
+            self.validated.push(brep);
+        }
+    }
+
+    pub(super) fn is_validated(&self, brep: &Arc<BrepEnvelope>) -> bool {
+        self.validated.iter().any(|known| Arc::ptr_eq(known, brep))
+    }
+
     pub(super) fn add_body(
         &mut self,
         id: &str,
         shape_id: ShapeId,
-        brep: BrepEnvelope,
-        edge_keys: Vec<String>,
+        shape: Shape,
         parent: &Option<String>,
         local: Similarity3,
     ) -> Result<(), GraphError> {
         let handle = self.new_handle()?;
-        self.shapes.insert(
-            shape_id.clone(),
-            Shape {
-                brep: Arc::new(brep),
-                revision: 0,
-                users: 1,
-                edge_keys,
-                report: None,
-            },
-        );
+        self.shapes.insert(shape_id.clone(), shape);
         self.add_node(id, handle, parent, local, Some(shape_id), NodeKind::Body);
         Ok(())
     }

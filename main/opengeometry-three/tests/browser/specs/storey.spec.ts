@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test';
 import BASELINE from '../../../../scripts/bench/performance-baseline.json' with { type: 'json' };
+import { checkStoreyWork } from '../../../../scripts/bench/storey-work.mjs';
 import { disposeFixture } from '../support/acceptance-page';
 
-const GEOMETRY_FLOOR = 100;
-const GEOMETRY_BOUND = 600;
 const PROBE_RUNS = 5;
 const MARGIN = 1.25;
 
@@ -22,34 +21,27 @@ function timingBaseline(): TimingBlock | undefined {
 for (const backend of ['inline', 'worker'] as const) {
   test(
     `storey has 200 distinct walls with four measured openings each and 1000 instances with ${backend}`,
-    async ({ page }) => {
+    async ({ page }, testInfo) => {
       test.setTimeout(120_000);
-      await page.goto(`/acceptance.html?backend=${backend}`);
+      const captureDir = (process.env as Record<string, string | undefined>)['OG_STOREY_CAPTURE_DIR'];
+      const diagnostic = captureDir !== undefined;
+      await page.goto(`/acceptance.html?backend=${backend}${diagnostic ? '&diagnosticReadback=1' : ''}`);
       await expect(page.locator('#status')).toHaveText('Acceptance ready', { timeout: 20_000 });
       try {
-        const measured = await page.evaluate(async (geometry) => {
+        const measured = await page.evaluate(async () => {
           const fixture = window.ogAcceptance;
           if (!fixture) throw new Error('The acceptance page published no fixture');
           const started = performance.now();
           const result = await fixture.buildStorey();
           const buildMs = performance.now() - started;
-          if (result.walls !== 200 || result.uniqueWalls !== 200 || result.instances !== 1000) {
-            throw new Error(`Storey scene counts changed: ${JSON.stringify(result)}`);
-          }
-          const { min, max } = result.openingsPerWall;
-          if (min !== max || min !== 4) throw new Error(`Storey walls have ${String(min)} to ${String(max)} openings`);
-          if (result.renderFlushes > 1) {
-            throw new Error(`Storey scene flushed ${String(result.renderFlushes)} times in one render`);
-          }
-          if (result.geometryCount < geometry.floor || result.geometryCount > geometry.bound) {
-            throw new Error(`Storey scene uploaded ${String(result.geometryCount)} geometries`);
-          }
-          if (result.failed !== 0) {
-            throw new Error(`Storey scene left ${String(result.failed)} bodies without current geometry`);
-          }
-          return { geometryCount: result.geometryCount, buildMs };
-        }, { floor: GEOMETRY_FLOOR, bound: GEOMETRY_BOUND });
+          return { ...result, buildMs };
+        });
+        checkStoreyWork(measured, backend);
         console.log(`Storey scene with ${backend}: ${JSON.stringify(measured)}`);
+        if (captureDir) {
+          const name = `${backend}-${String(testInfo.repeatEachIndex)}.png`;
+          await page.screenshot({ path: `${captureDir}/${name}` });
+        }
       } finally {
         await disposeFixture(page);
       }

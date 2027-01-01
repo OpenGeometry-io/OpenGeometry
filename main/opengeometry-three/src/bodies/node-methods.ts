@@ -11,6 +11,7 @@ import {
   decodeBounds, decodeBrep, decodeChildren, decodeParent, decodePlacement, encode, scope,
 } from '../world-graph/codec';
 import { worldGraph } from '../world-graph/world-graph-client';
+import { worldBrepText } from './world-brep-cache';
 
 export function checkNode(label: string, noun: string, epoch: number, handle: number, generation: number): void {
   if (runtime().epoch !== epoch) throw new OGError('Disposed', label, `${noun} belongs to a reset runtime`);
@@ -68,7 +69,7 @@ export function getBrep(owner: string, ogId: string): Brep {
 
 export function getWorldBrep(owner: string, ogId: string): Brep {
   const label = `${owner}.getWorldBrep`;
-  return decodeBrep(call(label, () => worldGraph().worldBrep(ogId)), label);
+  return decodeBrep(worldBrepText(runtime(), label, ogId), label);
 }
 
 export function faceNormalAt(

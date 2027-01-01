@@ -1,6 +1,7 @@
 use super::{changed, serialise, OGWorldGraph};
-use crate::bindings::{errors, params};
+use crate::bindings::{errors, params, tessellator::field};
 use crate::world_graph::{EditScope, MirrorPlane, ModifyingOperation, Transform};
+use js_sys::Object;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::JsValue;
 
@@ -13,16 +14,40 @@ impl OGWorldGraph {
         tools_json: &str,
         scope_json: &str,
     ) -> Result<String, JsValue> {
-        params::id(og_id).map_err(errors::json)?;
-        let operation: ModifyingOperation = params::parse(operation_json).map_err(errors::json)?;
-        let tools: Vec<String> = params::parse(tools_json).map_err(errors::json)?;
-        params::ids(&tools).map_err(errors::json)?;
-        let scope: EditScope = params::parse(scope_json).map_err(errors::json)?;
+        let (operation, tools, scope) =
+            operate_request(og_id, operation_json, tools_json, scope_json)?;
         changed(
             self.inner
                 .operate(og_id, operation, &tools, scope)
                 .map_err(errors::json)?,
         )
+    }
+
+    #[wasm_bindgen(js_name = operateWithLineage)]
+    pub fn operate_with_lineage(
+        &mut self,
+        og_id: &str,
+        operation_json: &str,
+        tools_json: &str,
+        scope_json: &str,
+    ) -> Result<JsValue, JsValue> {
+        let (operation, tools, scope) =
+            operate_request(og_id, operation_json, tools_json, scope_json)?;
+        let (changes, lineage) = self
+            .inner
+            .operate_with_lineage(og_id, operation, &tools, scope)
+            .map_err(errors::json)?;
+        let (receipt, unavailable) = match lineage {
+            Ok(receipt) => (Some(receipt), None),
+            Err(reason) => (None, Some(reason)),
+        };
+        let json = serialise(&serde_json::json!({
+            "changes": changes, "receipt": receipt, "unavailable": unavailable
+        }))?;
+        let packet = Object::new();
+        field(&packet, "graphScope", &self.extrusion_receipt_scope())?;
+        field(&packet, "json", &JsValue::from_str(&json))?;
+        Ok(packet.into())
     }
 
     pub fn shell(
@@ -97,4 +122,18 @@ impl OGWorldGraph {
     pub fn local_bounds(&self, og_id: &str) -> Result<String, JsValue> {
         serialise(&self.inner.local_bounds(og_id).map_err(errors::json)?)
     }
+}
+
+fn operate_request(
+    og_id: &str,
+    operation_json: &str,
+    tools_json: &str,
+    scope_json: &str,
+) -> Result<(ModifyingOperation, Vec<String>, EditScope), JsValue> {
+    params::id(og_id).map_err(errors::json)?;
+    let operation = params::parse(operation_json).map_err(errors::json)?;
+    let tools: Vec<String> = params::parse(tools_json).map_err(errors::json)?;
+    params::ids(&tools).map_err(errors::json)?;
+    let scope = params::parse(scope_json).map_err(errors::json)?;
+    Ok((operation, tools, scope))
 }

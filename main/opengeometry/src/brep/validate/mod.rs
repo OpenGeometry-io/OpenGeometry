@@ -23,7 +23,7 @@ impl BrepEnvelope {
         self.check_faces()?;
         if t.halfedges
             .iter()
-            .any(|h| h.face.is_some() && !loop_uses.contains(&h.id))
+            .any(|h| h.face.is_some() && !loop_uses[h.id as usize])
         {
             return Err(invalid("orphan face halfedge"));
         }
@@ -191,9 +191,9 @@ impl BrepEnvelope {
         Ok(())
     }
 
-    fn loop_uses(&self) -> Result<HashSet<u32>, GeometryError> {
+    fn loop_uses(&self) -> Result<Vec<bool>, GeometryError> {
         let t = &self.topology;
-        let mut loop_uses = HashSet::new();
+        let mut loop_uses = vec![false; t.halfedges.len()];
         for (i, l) in t.loops.iter().enumerate() {
             if l.id as usize != i {
                 return Err(invalid("loop IDs must be dense"));
@@ -209,7 +209,6 @@ impl BrepEnvelope {
                 return Err(invalid("loop face membership or hole flag is inconsistent"));
             }
             let mut current = l.start_halfedge;
-            let mut seen = HashSet::new();
             loop {
                 let h = t
                     .halfedges
@@ -217,8 +216,7 @@ impl BrepEnvelope {
                     .ok_or_else(|| missing("halfedge", current))?;
                 if h.loop_ref != Some(l.id)
                     || h.face != Some(face.id)
-                    || !seen.insert(current)
-                    || !loop_uses.insert(current)
+                    || std::mem::replace(&mut loop_uses[current as usize], true)
                 {
                     return Err(invalid("loop has inconsistent or repeated uses"));
                 }
@@ -228,9 +226,6 @@ impl BrepEnvelope {
                     break;
                 }
                 current = next;
-                if seen.len() > t.halfedges.len() {
-                    return Err(invalid("nonterminating loop"));
-                }
             }
         }
         Ok(loop_uses)

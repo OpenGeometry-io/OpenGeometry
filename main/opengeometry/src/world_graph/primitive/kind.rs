@@ -1,7 +1,8 @@
 use crate::brep::BodyType;
 use crate::math::Point3;
-use crate::primitives::{PolysolidJustify, PolysolidPath, ProfileSegment};
+use crate::primitives::{PolyhedronShape, PolysolidJustify, PolysolidPath, ProfileSegment};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", deny_unknown_fields)]
@@ -22,10 +23,7 @@ pub enum Primitive {
         start_angle: f64,
         sweep_angle: f64,
     },
-    Polyhedron {
-        points: Vec<Point3>,
-        faces: Vec<Vec<u32>>,
-    },
+    Polyhedron(PolyhedronShape),
     Sphere {
         radius: f64,
     },
@@ -104,12 +102,19 @@ pub enum Primitive {
 }
 
 impl Primitive {
+    pub(super) fn polyhedron(&self) -> Option<Arc<PolyhedronShape>> {
+        match self {
+            Self::Polyhedron(shape) => Some(Arc::new(shape.clone())),
+            _ => None,
+        }
+    }
+
     pub(super) fn body_type(&self) -> BodyType {
         match self {
             Self::Cuboid { .. }
             | Self::Cylinder { .. }
             | Self::CylinderSector { .. }
-            | Self::Polyhedron { .. }
+            | Self::Polyhedron(_)
             | Self::Sphere { .. }
             | Self::Cone { .. }
             | Self::Torus { .. }

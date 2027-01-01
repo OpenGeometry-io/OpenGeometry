@@ -5,7 +5,7 @@ use super::node::{MarkId, Node};
 use super::shape_store::{Shape, ShapeId, ShapeStore};
 use crate::brep::{Accuracy, Similarity3};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub(super) struct JournalEntry {
     pub(super) nodes: BTreeMap<String, Option<Node>>,
@@ -22,6 +22,7 @@ pub struct WorldGraph {
     pub(super) shapes: ShapeStore,
     pub(super) nodes: BTreeMap<String, Node>,
     pub(super) handles: HashMap<(u32, u32), String>,
+    pub(super) shape_nodes: BTreeMap<ShapeId, BTreeSet<String>>,
     pub(super) revision: u64,
     pub(super) changes: Vec<ChangeSet>,
     pub(super) journal: Vec<JournalEntry>,
@@ -42,6 +43,7 @@ impl WorldGraph {
             shapes: ShapeStore::default(),
             nodes: BTreeMap::new(),
             handles: HashMap::new(),
+            shape_nodes: BTreeMap::new(),
             revision: 0,
             changes: Vec::new(),
             journal: Vec::new(),
@@ -72,8 +74,18 @@ impl WorldGraph {
 
     pub(super) fn insert_node(&mut self, og_id: String, node: Node) {
         let key = (node.handle, node.generation);
+        if let Some(shape) = &node.shape {
+            self.shape_nodes
+                .entry(shape.clone())
+                .or_default()
+                .insert(og_id.clone());
+        }
+        let shape = node.shape.clone();
         if let Some(previous) = self.nodes.insert(og_id.clone(), node) {
             self.handles.remove(&(previous.handle, previous.generation));
+            if previous.shape != shape {
+                self.forget_user(previous.shape.as_ref(), &og_id);
+            }
         }
         self.handles.insert(key, og_id);
     }
@@ -81,6 +93,19 @@ impl WorldGraph {
     pub(super) fn remove_node(&mut self, og_id: &str) {
         if let Some(previous) = self.nodes.remove(og_id) {
             self.handles.remove(&(previous.handle, previous.generation));
+            self.forget_user(previous.shape.as_ref(), og_id);
+        }
+    }
+
+    fn forget_user(&mut self, shape: Option<&ShapeId>, og_id: &str) {
+        let Some(shape) = shape else {
+            return;
+        };
+        if let Some(users) = self.shape_nodes.get_mut(shape) {
+            users.remove(og_id);
+            if users.is_empty() {
+                self.shape_nodes.remove(shape);
+            }
         }
     }
 }

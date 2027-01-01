@@ -271,13 +271,14 @@ fn box_on_the_floor_inside_an_l_roof_subtracts_to_nothing() {
 }
 
 fn turned_points(primitive: Primitive, (axis, degrees): (Point3, f64)) -> Primitive {
-    let Primitive::Polyhedron { points, faces } = primitive else {
+    let Primitive::Polyhedron(mut shape) = primitive else {
         panic!("not a polyhedron");
     };
     let length = axis.iter().map(|value| value * value).sum::<f64>().sqrt();
     let axis = axis.map(|value| value / length);
     let (sin, cos) = degrees.to_radians().sin_cos();
-    let points = points
+    shape.points = shape
+        .points
         .into_iter()
         .map(|point: Point3| {
             let along = (0..3).map(|i| axis[i] * point[i]).sum::<f64>();
@@ -291,7 +292,7 @@ fn turned_points(primitive: Primitive, (axis, degrees): (Point3, f64)) -> Primit
             })
         })
         .collect();
-    Primitive::Polyhedron { points, faces }
+    Primitive::Polyhedron(shape)
 }
 
 #[test]
@@ -324,14 +325,15 @@ fn box_strictly_inside_a_gable_roof_with_turned_points_subtracts_to_nothing() {
 }
 
 fn scaled(primitive: Primitive, factor: f64) -> Primitive {
-    let Primitive::Polyhedron { points, faces } = primitive else {
+    let Primitive::Polyhedron(mut shape) = primitive else {
         panic!("not a polyhedron");
     };
-    let points = points
+    shape.points = shape
+        .points
         .into_iter()
         .map(|point: Point3| point.map(|value| value * factor))
         .collect();
-    Primitive::Polyhedron { points, faces }
+    Primitive::Polyhedron(shape)
 }
 
 #[test]

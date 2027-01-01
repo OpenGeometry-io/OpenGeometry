@@ -1,0 +1,235 @@
+---
+title: Polyhedron
+description: The shape of a flat-faced solid with holes and stable ids, its edits, and its section, plan outline, heights, volume and face list.
+icon: shapes
+---
+
+A polyhedron is a solid with flat faces. You give its points and its faces, and the solid keeps that shape with an id for each face and corner.
+
+```ts
+import {
+  OpenGeometry,
+  Solid,
+  OG_PRIMITIVE_PARAMS_POLYHEDRON,
+  OG_PRIMITIVE_POLYHEDRON,
+} from 'opengeometry';
+
+await OpenGeometry.create(
+  { wasmURL: '/opengeometry_bg.wasm' },
+  { workerURL: '/tessellation-worker.js' },
+);
+
+const taper = new Solid(
+  OG_PRIMITIVE_POLYHEDRON,
+  OG_PRIMITIVE_PARAMS_POLYHEDRON({
+    points: [
+      [0, 0, 0],
+      [4, 0, 0],
+      [4, 0, 4],
+      [0, 0, 4],
+      [1, 3, 1],
+      [3, 3, 1],
+      [3, 3, 3],
+      [1, 3, 3],
+    ],
+    faces: [
+      [0, 1, 2, 3],
+      [7, 6, 5, 4],
+      [4, 5, 1, 0],
+      [5, 6, 2, 1],
+      [6, 7, 3, 2],
+      [7, 4, 0, 3],
+    ],
+  }),
+);
+
+console.log(taper.planarVolume());
+console.log(taper.heightBounds());
+console.log(taper.sectionAtHeight(1.5)[0]?.outer);
+
+const shape = taper.getPolyhedron();
+if (shape) console.log(OpenGeometry.polyhedronVolume(shape));
+```
+
+The volume is 28 m³, the heights are 0 and 3, and the section at 1.5 m is a square of 3 m.
+
+## Shape
+
+`PolyhedronParams` is what you give. `PolyhedronShape` is what you read back: the same fields, with the ids always present.
+
+| Field       | Type                    | Meaning                                                                          |
+| ----------- | ----------------------- | -------------------------------------------------------------------------------- |
+| `points`    | `[x, y, z][]`           | The corners, in the coordinates of the solid. Metres, Y up                       |
+| `faces`     | `number[][]`            | One ring of point indices for each face, counter-clockwise seen from outside     |
+| `holes`     | `number[][][]`, or none | One list of hole rings for each face. A hole ring is clockwise seen from outside |
+| `faceIds`   | `number[]`              | One id for each face, in the order of `faces`. Optional in `PolyhedronParams`    |
+| `cornerIds` | `number[]`              | One id for each corner, in the order of `points`. Optional in `PolyhedronParams` |
+
+- **Holes.** Leave `holes` out when no face has a hole. If you give it, give one list for each face, and an empty list for a face without a hole. `getPolyhedron` leaves `holes` out when there are none.
+- **Ids.** Without ids, faces and corners are numbered from 0 in the order you give them. An id is a whole number from 0 to 9007199254740991, the largest that JavaScript holds exactly. No two faces share an id, and no two corners do. The BRep names each face `face-` and its id.
+- **What keeps the ids.** Copies, `transform` and `mirror` keep each id on its face and corner. Save the shape as JSON and give it back to `new Solid` or `rebuild`, and the ids are the same.
+- **Faces that cross.** `new Solid`, `rebuild` and every edit refuse a shape whose faces cross, with `SelfIntersection`. Faces that only touch, away from a corner or edge that they share, are refused too. Up to 3.1.0 the kernel accepted it, so a shape saved then can be refused now.
+- **Size.** The JSON of a shape that you give can have 64 KiB at most. A prism with 400 sides passes, and one with 700 sides is refused with `LimitExceeded`. The shape from `getPolyhedron` carries ids, which count too. A very large shape, of about 600 sides, can thus be built but not given back.
+
+## getPolyhedron
+
+`solid.getPolyhedron(): PolyhedronShape | null`
+
+The shape that the solid was built from. It is `null` for a solid of another kind, and after a boolean or a shell.
+
+## editPolyhedron
+
+`solid.editPolyhedron(edit: PolyhedronEdit, options?: { instances?: 'all' }): PolyhedronEditResult`
+
+`OpenGeometry.editPolyhedron(shape: PolyhedronParams, edit: PolyhedronEdit): PolyhedronEditResult`
+
+The first changes the solid. The second takes a shape and returns a new one; it changes nothing in the document. Both give the same result for the same shape. A live solid also has the size limit of the world graph (`LimitExceeded`), which a plain shape does not.
+
+A `PolyhedronEdit` is an object with one key, the name of the edit:
+
+| Edit                                  | What it does                                                                        |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `{ moveFace: { face, distance } }`    | Moves a face along its normal. The faces around it stretch and tilt with it         |
+| `{ extrudeFace: { face, distance } }` | Moves a face along its normal and adds an upright side where a neighbour would bend |
+| `{ moveEdge: { edge, offset } }`      | Moves the edge between two corners. `edge` is a pair of corner ids, in any order    |
+| `{ moveCorner: { corner, offset } }`  | Moves one corner                                                                    |
+| `{ splitFace: { face, from, to } }`   | Cuts a face in two along a straight line. The body does not change its form         |
+
+- A `distance` is in metres. A distance above zero goes out of the solid, a distance below zero goes into it.
+- An `offset` is `[x, y, z]` in metres, in the coordinates of the solid.
+- `from` and `to` are a `CornerOrEdgePoint`: `{ corner }` for a corner of the face, or `{ edge: { corners, distance } }` for a point on one of its edges. The distance runs from the first corner in `corners`.
+- A shape that instances share needs `{ instances: 'all' }`.
+- Faces stay flat. A face that an edit bends is folded into flat pieces. Neighbours that an edit brings into one plane are merged.
+- When faces merge, a face that was there before the edit keeps its id: the largest one, or the one with the lowest id when they are equally large.
+- A flat split stays while its two parts stay in one plane, also when an edit changes them. Parts that leave the plane and come back later are merged.
+- A face or a corner that is still there after the edit keeps its id. A new one gets an id above the highest in the shape, so a later edit can use the id of a removed face again.
+- An edit by zero keeps the shape and returns an empty report.
+- The report can be empty although the shape changed, for example when a neighbour absorbs a folded piece. Read the shape again after each edit.
+- To undo an edit, save the shape from `getPolyhedron` before it and give it to `rebuild`. When the shape is above the 64 KiB limit, use an [OGMark](/opengeometry/api/og-mark) and its `rollback()`, which takes the whole document back. The opposite edit is not an undo: when a split roof goes back to flat, its two faces merge.
+- A refused edit throws and leaves the solid as it was. Use the ids in `details`, not the numbers in the message.
+
+```ts
+import {
+  OGError,
+  OpenGeometry,
+  Solid,
+  OG_PRIMITIVE_PARAMS_POLYHEDRON,
+  OG_PRIMITIVE_POLYHEDRON,
+} from 'opengeometry';
+
+await OpenGeometry.create(
+  { wasmURL: '/opengeometry_bg.wasm' },
+  { workerURL: '/tessellation-worker.js' },
+);
+
+const house = new Solid(
+  OG_PRIMITIVE_POLYHEDRON,
+  OG_PRIMITIVE_PARAMS_POLYHEDRON({
+    points: [
+      [0, 0, 0],
+      [4, 0, 0],
+      [4, 0, 4],
+      [0, 0, 4],
+      [0, 3, 0],
+      [4, 3, 0],
+      [4, 3, 4],
+      [0, 3, 4],
+    ],
+    faces: [
+      [0, 1, 2, 3],
+      [7, 6, 5, 4],
+      [4, 5, 1, 0],
+      [5, 6, 2, 1],
+      [6, 7, 3, 2],
+      [7, 4, 0, 3],
+    ],
+  }),
+);
+
+const split = house.editPolyhedron({
+  splitFace: {
+    face: 1,
+    from: { edge: { corners: [7, 4], distance: 2 } },
+    to: { edge: { corners: [5, 6], distance: 2 } },
+  },
+});
+console.log(split.report.created);
+
+house.editPolyhedron({ moveEdge: { edge: [8, 9], offset: [0, 2, 0] } });
+console.log(house.planarVolume());
+
+try {
+  house.editPolyhedron({ moveCorner: { corner: 6, offset: [-3, -4, -3] } });
+} catch (error) {
+  if (!(error instanceof OGError)) throw error;
+  console.log(error.code, error.details['faces']);
+}
+```
+
+The split adds the face 6 and the corners 8 and 9. The raised ridge makes a gable of 64 m³. The last edit pushes a corner through the floor and is refused with `SelfIntersection`.
+
+## Queries
+
+Each query is a method of `Solid`, and a static of `OpenGeometry` that takes a shape and makes no body in the document. Both give the same answer.
+
+| On a solid                | On a shape                                              | Returns            |
+| ------------------------- | ------------------------------------------------------- | ------------------ |
+| `sectionAtHeight(height)` | `OpenGeometry.polyhedronSectionAtHeight(shape, height)` | `PlanRegion[]`     |
+| `planOutline()`           | `OpenGeometry.polyhedronPlanOutline(shape)`             | `PlanRegion[]`     |
+| `heightBounds()`          | `OpenGeometry.polyhedronHeightBounds(shape)`            | `HeightBounds`     |
+| `planarVolume()`          | `OpenGeometry.polyhedronVolume(shape)`                  | `number`, in m³    |
+| `polyhedronFaces()`       | `OpenGeometry.polyhedronFaces(shape)`                   | `PolyhedronFace[]` |
+
+- Answers are in the coordinates of the solid. Its placement does not change them.
+- A section at the height of a flat top or floor includes that face. A height that misses the solid gives an empty list.
+- The plan outline is the solid seen from above, with overhangs. A courtyard stays open.
+- The volume is calculated from the flat faces, without a mesh.
+
+`polyhedronFaces` needs the face ids, so it needs a stored shape. The other four also answer for any solid with flat faces, such as an extrusion of a polyline or the result of a boolean.
+
+## Types
+
+### PlanRegion
+
+`{ outer: [x, z][]; holes: [x, z][][] }`
+
+Points are `[x, z]`. Outer rings run clockwise in XZ, so their signed area is negative. Holes run counter-clockwise, so theirs is positive. This is the ring direction of [Regions](/opengeometry/api/regions): add a height to each point, and a plan region goes straight into `booleanRegions2D`.
+
+### HeightBounds
+
+`{ lo: number; hi: number }`. The lowest and the highest corner, in metres.
+
+### PolyhedronFace
+
+| Field     | Type         | Meaning                           |
+| --------- | ------------ | --------------------------------- |
+| `id`      | `number`     | The face id                       |
+| `normal`  | `[x, y, z]`  | The unit normal, out of the solid |
+| `area`    | `number`     | The area without the holes, in m² |
+| `corners` | `number[]`   | The corner ids of the outer ring  |
+| `holes`   | `number[][]` | The corner ids of each hole ring  |
+
+### PolyhedronEditResult
+
+`{ shape: PolyhedronShape; report: PolyhedronEditReport }`. The shape after the edit, and what happened to its faces.
+
+### PolyhedronEditReport
+
+| Field     | Type                   | Meaning                                                               |
+| --------- | ---------------------- | --------------------------------------------------------------------- |
+| `created` | `number[]`             | The faces that are new                                                |
+| `removed` | `number[]`             | The faces that are gone                                               |
+| `merged`  | `[number, number][]`   | Pairs of the face that stays and the face that went into it           |
+| `folded`  | `[number, number[]][]` | Pairs of a face that was folded and the new faces that came out of it |
+
+## Errors
+
+| Code                  | When                                                                                                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `InvalidParameter`    | The shape is not valid, an id repeats, a height is not a finite number, an edit names a face, edge or corner that is not there, or a bent face cannot be folded (`face N cannot be folded`) |
+| `InvalidTopology`     | The faces do not close, or they wind inward, as when a face is pushed out through the other side                                                                                            |
+| `SelfIntersection`    | Two faces cross or touch away from a corner or edge that they share. `details.faces` holds their two ids, the lower one first                                                               |
+| `UnsupportedGeometry` | The solid has a curved face                                                                                                                                                                 |
+| `InvalidOperand`      | `polyhedronFaces` or `editPolyhedron` of a solid that has no stored shape                                                                                                                   |
+
+After a refused edit, `details.faces` names faces of the shape before the edit. For a new face it names the face that the new one came from.

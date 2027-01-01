@@ -1,4 +1,4 @@
-use crate::geom2d::boolean2d::distance_to_segment;
+use crate::geom2d::poly2d::distance_to_segment;
 use crate::geom2d::poly2d::Pt2;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
@@ -213,9 +213,10 @@ impl CurveEdge2 {
         }
     }
 
-    pub(crate) fn twice_area(&self) -> f64 {
-        let a = self.point(0.0);
-        let b = self.point(1.0);
+    fn twice_area_about(&self, origin: Pt2) -> f64 {
+        let from_origin = |point: Pt2| Pt2::new(point.x - origin.x, point.z - origin.z);
+        let a = from_origin(self.point(0.0));
+        let b = from_origin(self.point(1.0));
         match self {
             Self::Line { .. } => cross(a, b),
             Self::Arc {
@@ -223,9 +224,22 @@ impl CurveEdge2 {
                 radius,
                 sweep_angle,
                 ..
-            } => radius * radius * sweep_angle + center[0] * (b.z - a.z) - center[1] * (b.x - a.x),
+            } => {
+                let middle = from_origin(Pt2::new(center[0], center[1]));
+                radius * radius * sweep_angle + middle.x * (b.z - a.z) - middle.z * (b.x - a.x)
+            }
         }
     }
+}
+
+pub(crate) fn ring_area(ring: &[CurveEdge2]) -> f64 {
+    let Some(origin) = ring.first().map(|edge| edge.point(0.0)) else {
+        return 0.0;
+    };
+    ring.iter()
+        .map(|edge| edge.twice_area_about(origin))
+        .sum::<f64>()
+        * 0.5
 }
 
 pub(crate) struct Boxes {
@@ -323,6 +337,17 @@ pub(crate) fn reversed_ring(ring: &[CurveEdge2]) -> Vec<CurveEdge2> {
 
 pub(crate) fn intersections(a: &CurveEdge2, b: &CurveEdge2, eps: f64) -> Vec<Pt2> {
     let mut candidates = Vec::new();
+    intersections_into(a, b, eps, &mut candidates);
+    candidates
+}
+
+pub(super) fn intersections_into(
+    a: &CurveEdge2,
+    b: &CurveEdge2,
+    eps: f64,
+    candidates: &mut Vec<Pt2>,
+) {
+    candidates.clear();
     let mut offer = |hit: Pt2| {
         if a.parameter(hit, eps).is_some()
             && b.parameter(hit, eps).is_some()
@@ -349,7 +374,7 @@ pub(crate) fn intersections(a: &CurveEdge2, b: &CurveEdge2, eps: f64) -> Vec<Pt2
             let f = sub(p(*from), p(*center));
             let aa = dot(d, d);
             if aa <= eps * eps {
-                return candidates;
+                return;
             }
             let bb = 2.0 * dot(f, d);
             let cc = dot(f, f) - radius * radius;
@@ -394,5 +419,4 @@ pub(crate) fn intersections(a: &CurveEdge2, b: &CurveEdge2, eps: f64) -> Vec<Pt2
     for endpoint in [a.point(0.0), a.point(1.0), b.point(0.0), b.point(1.0)] {
         offer(endpoint);
     }
-    candidates
 }

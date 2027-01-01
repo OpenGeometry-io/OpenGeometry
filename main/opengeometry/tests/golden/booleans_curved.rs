@@ -42,7 +42,17 @@ fn curved_subtraction(name: &str, id: &str, pair: Operands) -> Case {
     )
 }
 
-fn ring_sectors() -> Vec<Case> {
+struct CurvedCut {
+    name: &'static str,
+    id: &'static str,
+    pair: Operands,
+}
+
+fn cut(name: &'static str, id: &'static str, pair: Operands) -> CurvedCut {
+    CurvedCut { name, id, pair }
+}
+
+fn ring_sectors() -> Vec<CurvedCut> {
     let ring = || {
         primitives::annular_cylinder("ring-host".into(), Frame3::IDENTITY, 1.9, 2.1, 3.0, fine())
     };
@@ -58,16 +68,16 @@ fn ring_sectors() -> Vec<Case> {
         Ok((cut, second))
     });
     vec![
-        curved_subtraction(
+        cut(
             "ring-sector",
             "ring-cut",
             operands(move || Ok((ring()?, first()?))),
         ),
-        curved_subtraction("ring-sector-chained", "ring-cut-chained", chained),
+        cut("ring-sector-chained", "ring-cut-chained", chained),
     ]
 }
 
-fn arc_host_openings() -> Vec<Case> {
+fn arc_host_openings() -> Vec<CurvedCut> {
     let opening = || cuboid_at("opening", [1.1, 0.9, 0.5], [1.0, 0.35, 1.5]);
     let second = || cuboid_at("second-opening", [0.6, 1.3, 0.8], [0.45, 0.8, 1.2]);
     let chained = operands(move || {
@@ -106,18 +116,18 @@ fn arc_host_openings() -> Vec<Case> {
         ))
     });
     vec![
-        curved_subtraction(
+        cut(
             "arc-host-opening",
             "arc-cut",
             operands(move || Ok((quarter("arc-host", 1.5)?, opening()?))),
         ),
-        curved_subtraction("arc-host-chained", "arc-cut-chained", chained),
-        curved_subtraction("arc-host-third", "arc-cut-third", third),
-        curved_subtraction("split-arc-provenance", "split-arc-cut", split_arcs),
+        cut("arc-host-chained", "arc-cut-chained", chained),
+        cut("arc-host-third", "arc-cut-third", third),
+        cut("split-arc-provenance", "split-arc-cut", split_arcs),
     ]
 }
 
-fn cavities() -> Vec<Case> {
+fn cavities() -> Vec<CurvedCut> {
     let host = || quarter("curved-cavity-host", 1.0);
     let interior = || {
         prism(
@@ -169,27 +179,27 @@ fn cavities() -> Vec<Case> {
         Ok((cavity, other()?))
     });
     vec![
-        curved_subtraction(
+        cut(
             "internal-cavity",
             "curved-cavity",
             operands(move || Ok((host()?, interior()?))),
         ),
-        curved_subtraction(
+        cut(
             "split-sector",
             "curved-split",
             operands(move || Ok((host()?, splitter()?))),
         ),
-        curved_subtraction(
+        cut(
             "split-with-cavity",
             "curved-split-with-cavity",
             split_then_cavity,
         ),
-        curved_subtraction(
+        cut(
             "same-component-cavities",
             "curved-same-component-cavities",
             same_component,
         ),
-        curved_subtraction(
+        cut(
             "two-cavities",
             "curved-two-cavities",
             operands(move || Ok((split_with_cavity()?, other()?))),
@@ -197,7 +207,7 @@ fn cavities() -> Vec<Case> {
     ]
 }
 
-fn split_caps() -> Vec<Case> {
+fn split_caps() -> Vec<CurvedCut> {
     let host = || quarter("split-cap-arc-host", 1.5);
     let first = || prism("full-height-sector", -1.0, sector(3.0, 0.7, 0.9), 5.0);
     let second = operands(move || {
@@ -213,12 +223,12 @@ fn split_caps() -> Vec<Case> {
         ))
     });
     vec![
-        curved_subtraction(
+        cut(
             "split-cap-first",
             "split-cap-first",
             operands(move || Ok((host()?, first()?))),
         ),
-        curved_subtraction("split-cap-second", "split-cap-second", second),
+        cut("split-cap-second", "split-cap-second", second),
     ]
 }
 
@@ -286,21 +296,71 @@ fn arched_doors() -> Vec<Case> {
     ]
 }
 
+fn ring_host() -> Result<BrepEnvelope, GeometryError> {
+    primitives::annular_cylinder("ring".into(), Frame3::IDENTITY, 2.7, 3.0, 3.0, standard())
+}
+
+fn after_rect() -> crate::boolean_case::Built {
+    let rectangle = primitives::linear_extrusion(
+        "rectangle".into(),
+        radial(0.0, 0.0)?,
+        vec![[-0.45, 0.0], [0.45, 0.0], [0.45, 2.1], [-0.45, 2.1]],
+        Vec::new(),
+        0.6,
+        standard(),
+    )?;
+    let cut = stage(
+        &ring_host()?,
+        &rectangle,
+        BooleanOp::Subtraction,
+        "rect-cut",
+    )?;
+    Ok((cut, arch(0.7)?))
+}
+
+#[test]
+fn an_arch_cut_after_a_rectangular_door_keeps_closed_meshes() {
+    use crate::kernel::{classify_point, PointClassification};
+    use opengeometry_test_support::volume::estimate;
+
+    let (host, opening) = after_rect().unwrap();
+    let body = stage(&host, &opening, BooleanOp::Subtraction, "arched-after-rect").unwrap();
+    let at_radius = |angle: f64, height: f64| {
+        classify_point(&body, [2.85 * angle.cos(), 2.85 * angle.sin(), height]).unwrap()
+    };
+    assert_eq!(at_radius(0.0, 1.0), PointClassification::Outside);
+    assert_eq!(at_radius(0.7, 2.5), PointClassification::Outside);
+    assert_eq!(at_radius(0.7, 2.8), PointClassification::Inside);
+    assert_eq!(at_radius(1.5, 1.0), PointClassification::Inside);
+    let measured = estimate(&body, crate::mesh::VOLUME_DEFLECTION);
+    assert!(
+        measured.value > 0.0 && (measured.value - 15.347720499553892).abs() <= measured.error_bound
+    );
+    crate::mesh::check_closed_meshes(&body);
+}
+
+fn round_window() -> crate::boolean_case::Built {
+    let round = primitives::cylinder("round".into(), radial(0.7, 1.5)?, 0.3, 0.6, standard())?;
+    Ok((ring_host()?, round))
+}
+
+#[test]
+fn ring_round_window_keeps_corner_normals_aligned() {
+    let (host, opening) = round_window().unwrap();
+    let body = stage(&host, &opening, BooleanOp::Subtraction, "round-window").unwrap();
+    crate::mesh::check_corner_normals(&body);
+}
+
+#[test]
+fn ring_arch_after_rectangle_keeps_corner_normals_aligned() {
+    let (host, opening) = after_rect().unwrap();
+    let body = stage(&host, &opening, BooleanOp::Subtraction, "arched-after-rect").unwrap();
+    crate::mesh::check_corner_normals(&body);
+}
+
 fn arched_openings() -> Vec<Case> {
-    let ring =
-        || primitives::annular_cylinder("ring".into(), Frame3::IDENTITY, 2.7, 3.0, 3.0, standard());
-    let after_rect = operands(move || {
-        let rectangle = primitives::linear_extrusion(
-            "rectangle".into(),
-            radial(0.0, 0.0)?,
-            vec![[-0.45, 0.0], [0.45, 0.0], [0.45, 2.1], [-0.45, 2.1]],
-            Vec::new(),
-            0.6,
-            standard(),
-        )?;
-        let cut = stage(&ring()?, &rectangle, BooleanOp::Subtraction, "rect-cut")?;
-        Ok((cut, arch(0.7)?))
-    });
+    let ring = ring_host;
+    let after_rect = operands(after_rect);
     let wall = operands(|| {
         let wall = primitives::cuboid(
             "wall".into(),
@@ -309,10 +369,6 @@ fn arched_openings() -> Vec<Case> {
             standard(),
         )?;
         Ok((wall, arch(0.0)?))
-    });
-    let round = operands(move || {
-        let round = primitives::cylinder("round".into(), radial(0.7, 1.5)?, 0.3, 0.6, standard())?;
-        Ok((ring()?, round))
     });
     vec![
         curved_subtraction(
@@ -331,7 +387,7 @@ fn arched_openings() -> Vec<Case> {
             after_rect,
         ),
         curved_subtraction("wall-arched-opening", "arched-wall", wall),
-        curved_subtraction("ring-round-window", "round-window", round),
+        curved_subtraction("ring-round-window", "round-window", operands(round_window)),
     ]
 }
 
@@ -381,8 +437,71 @@ pub(crate) fn cases() -> Vec<Case> {
     ]
     .into_iter()
     .flatten()
+    .map(|fixture| curved_subtraction(fixture.name, fixture.id, fixture.pair))
     .chain(arched_openings())
     .chain(arched_doors())
     .chain(prismatic_pairs())
     .collect()
+}
+
+fn check_curved_cut(cuts: Vec<CurvedCut>, name: &str) {
+    let fixture = cuts.into_iter().find(|cut| cut.name == name).unwrap();
+    let (host, cutter) = (fixture.pair)().unwrap();
+    let body = stage(&host, &cutter, BooleanOp::Subtraction, fixture.id).unwrap();
+    crate::mesh::check_closed_meshes(&body);
+}
+
+#[test]
+fn ring_sector_keeps_closed_meshes() {
+    check_curved_cut(ring_sectors(), "ring-sector");
+}
+
+#[test]
+fn ring_sector_chained_keeps_closed_meshes() {
+    check_curved_cut(ring_sectors(), "ring-sector-chained");
+}
+
+#[test]
+fn arc_host_opening_keeps_closed_meshes() {
+    check_curved_cut(arc_host_openings(), "arc-host-opening");
+}
+
+#[test]
+fn arc_host_chained_keeps_closed_meshes() {
+    check_curved_cut(arc_host_openings(), "arc-host-chained");
+}
+
+#[test]
+fn arc_host_third_keeps_closed_meshes() {
+    check_curved_cut(arc_host_openings(), "arc-host-third");
+}
+
+#[test]
+fn split_arc_provenance_keeps_closed_meshes() {
+    check_curved_cut(arc_host_openings(), "split-arc-provenance");
+}
+
+#[test]
+fn split_cap_first_keeps_closed_meshes() {
+    check_curved_cut(split_caps(), "split-cap-first");
+}
+
+#[test]
+fn split_cap_second_keeps_closed_meshes() {
+    check_curved_cut(split_caps(), "split-cap-second");
+}
+
+#[test]
+fn split_sector_keeps_closed_meshes() {
+    check_curved_cut(cavities(), "split-sector");
+}
+
+#[test]
+fn split_with_cavity_keeps_closed_meshes() {
+    check_curved_cut(cavities(), "split-with-cavity");
+}
+
+#[test]
+fn two_cavities_keep_closed_meshes() {
+    check_curved_cut(cavities(), "two-cavities");
 }

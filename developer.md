@@ -16,6 +16,20 @@ Contributor-facing notes. For end-user docs see [README.md](./README.md) and
 - `main/opengeometry-three/` — Three.js wrapper (the published TypeScript SDK)
 - `main/dist/` — generated npm bundle (do not edit)
 
+## Building a B-rep from Rust
+
+`brep::Builder` builds a body face by face for Rust crates that depend on `opengeometry`.
+Edge uses are made with `boundary(edge, from, to, sense, pcurve)` (the pcurve from `uv_line`
+or `uv_conic`) or `plane_boundary`, and passed to `face` or `face_with_holes`.
+
+- An unknown edge, vertex or face id is a `MissingReference`. An edge used by a third loop
+  is `InvalidTopology`. A rejected face leaves the builder unchanged, so the corrected face
+  can be added next.
+- `finish_solid` checks topology with `validate()`, **not orientation**. The caller owns
+  each face's sense (`set_face_sense`, read back with `face_sense`): a solid whose faces
+  point inward is accepted as built. To check one, take a point just off each face along
+  `face_normal_at`; `query::classify_point` should call it `Outside`.
+
 ## Local build
 
 ```bash
@@ -30,6 +44,15 @@ npm test                   # Cargo unit + integration tests
 licence) in order, all inside `main/`. Each build starts from an empty `dist/`, so no file
 from an earlier build stays. Running the stages out of order produces stale `pkg/` and
 bundle mismatches.
+
+For repeated local TypeScript edits, run `npm --prefix main run build:dev`. It checks the Rust
+sources, manifests, lockfiles, toolchain, Cargo configuration, build flags and generated
+kernel files before reusing the local WASM output. It then rebuilds `dist/` from
+scratch. A Rust input change or missing generated file reruns wasm-pack. Concurrent
+development builds fail while
+the first holds `main/opengeometry/target/.dev-build-lock`. If a terminated process leaves
+that directory behind, remove the lock directory and rerun the command. Use
+`npm run build` for release verification.
 
 ## Running the example app
 

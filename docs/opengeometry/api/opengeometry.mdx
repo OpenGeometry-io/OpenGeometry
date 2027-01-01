@@ -63,3 +63,18 @@ Subscribes to `'geometry'`, `'warning'`, `'error'` or `'fatal'`. Returns a funct
 ## 2D
 
 `booleanRegions2D`, `booleanCurvedRegions2D` and `insetCurvedRegion2D` are on [Regions](/opengeometry/api/regions). `offsetRingVariable`, `offsetCurvedRingVariable`, `offsetPolylineRegions` and `offsetPolyline` are on [Offsets](/opengeometry/api/offsets).
+
+## Build ID
+
+`KERNEL_BUILD_ID: string` is exported beside `OpenGeometry`. It is the SHA-256 of the `opengeometry_bg.wasm` the package ships, as 64 lowercase hex digits.
+
+The build writes it in, so you read it without `create` and without a fetch. Two builds of the same source give the same ID. A WebAssembly file that differs in one byte gives another, even when the package version is the same. Key results that you derive from the kernel and keep, such as a cache, on this ID.
+
+```ts
+import { KERNEL_BUILD_ID } from 'opengeometry';
+
+const cacheKey = `${KERNEL_BUILD_ID}:part-42`;
+console.log(cacheKey);
+```
+
+`opengeometry/build-id` exports the same constant and loads no other module, not `three` and not the kernel.

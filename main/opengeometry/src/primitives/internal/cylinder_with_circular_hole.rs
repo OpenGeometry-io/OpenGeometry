@@ -1,3 +1,4 @@
+use super::extruded_loop::ExtrusionCaps;
 use crate::brep::{
     boundary, dimensions, plane_boundary, uv_line, Accuracy, BrepEnvelope, Builder, CurveGeometry,
     Frame3, GeometryError, Orientation, SurfaceGeometry,
@@ -28,6 +29,27 @@ pub fn cylinder_with_circular_hole(
     height: f64,
     accuracy: Accuracy,
 ) -> Result<BrepEnvelope, GeometryError> {
+    cylinder_with_circular_hole_with_caps(
+        id,
+        frame,
+        inner_frame,
+        inner_radius,
+        outer_radius,
+        height,
+        accuracy,
+    )
+    .map(|(brep, _)| brep)
+}
+
+pub(crate) fn cylinder_with_circular_hole_with_caps(
+    id: String,
+    frame: Frame3,
+    inner_frame: Frame3,
+    inner_radius: f64,
+    outer_radius: f64,
+    height: f64,
+    accuracy: Accuracy,
+) -> Result<(BrepEnvelope, ExtrusionCaps), GeometryError> {
     frame.validate()?;
     inner_frame.validate()?;
     accuracy.validate()?;
@@ -74,8 +96,8 @@ pub fn cylinder_with_circular_hole(
         outer_radius,
         height,
     )?;
-    add_annulus_caps(&mut b, &topology, frame, outer_radius)?;
-    b.finish_solid()
+    let caps = add_annulus_caps(&mut b, &topology, frame, outer_radius)?;
+    Ok((b.finish_solid()?, caps))
 }
 
 fn add_annulus_topology(
@@ -231,7 +253,7 @@ fn add_annulus_caps(
     topology: &AnnulusTopology,
     frame: Frame3,
     outer_radius: f64,
-) -> Result<(), GeometryError> {
+) -> Result<ExtrusionCaps, GeometryError> {
     let &AnnulusTopology {
         outer_low,
         outer_high,
@@ -263,7 +285,7 @@ fn add_annulus_caps(
         inner_low,
         R,
     )?];
-    b.face_with_holes(
+    let bottom = b.face_with_holes_id(
         "lower_cap",
         SurfaceGeometry::Plane { frame: low_frame },
         [[-outer_radius, outer_radius]; 2],
@@ -276,11 +298,12 @@ fn add_annulus_caps(
     let inner_upper = vec![plane_boundary(
         b, high_frame, inner_top, inner_high, inner_high, F,
     )?];
-    b.face_with_holes(
+    let top = b.face_with_holes_id(
         "upper_cap",
         SurfaceGeometry::Plane { frame: high_frame },
         [[-outer_radius, outer_radius]; 2],
         outer_upper,
         vec![inner_upper],
-    )
+    )?;
+    Ok(ExtrusionCaps { bottom, top })
 }

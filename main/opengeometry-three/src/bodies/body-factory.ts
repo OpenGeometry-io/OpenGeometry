@@ -1,5 +1,6 @@
 import { call } from '../kernel/kernel-session';
 import { encode, operationParams, polylinePoints } from '../world-graph/codec';
+import { primitiveJson } from '../world-graph/polyhedron-codec';
 import { creation, worldGraph } from '../world-graph/world-graph-client';
 import type { BodyOptions } from './body-options';
 
@@ -23,7 +24,7 @@ export function createBody(
   const operation = kind === 'Extrude' || kind === 'Sweep' || kind === 'Revolve';
   return creation(call(label, () => operation
     ? graph.createOperation(encode(operationParams(kind, params, label)), encode(settings))
-    : graph.createPrimitive(encode({ kind, ...params }), encode(settings))), label);
+    : graph.createPrimitive(primitiveJson(kind, params, label), encode(settings))), label);
 }
 
 function existingNodeId(params: Record<string, unknown>): string | undefined {

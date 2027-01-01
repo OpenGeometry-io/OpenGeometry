@@ -1,7 +1,9 @@
-use super::extruded_loop::{add_plane_side, ExtrudedLoop, SideFace};
+use super::extruded_loop::{
+    add_plane_side, ExtrudedLoop, ExtrusionBuild, ExtrusionCaps, ExtrusionRingFaces, SideFace,
+};
 use crate::brep::{
     boundary, dimensions, plane_boundary, unit, uv_line, Accuracy, BrepEnvelope, Builder,
-    CurveGeometry, Frame3, GeometryError, Orientation, SurfaceGeometry, Use,
+    BuiltFaceId, CurveGeometry, Frame3, GeometryError, Orientation, SurfaceGeometry, Use,
 };
 use crate::math::{add, norm, scale, Interval, Point3};
 use crate::primitives::profile::{
@@ -34,11 +36,24 @@ pub fn arc_edged_extrusion(
 pub fn arc_edged_extrusion_with_holes(
     id: String,
     frame: Frame3,
+    outer: Vec<ProfileEdge>,
+    holes: Vec<Vec<ProfileEdge>>,
+    height: f64,
+    accuracy: Accuracy,
+) -> Result<BrepEnvelope, GeometryError> {
+    arc_edged_extrusion_with_faces(id, frame, outer, holes, height, accuracy, false)
+        .map(|(brep, _, _)| brep)
+}
+
+pub(crate) fn arc_edged_extrusion_with_faces(
+    id: String,
+    frame: Frame3,
     mut outer: Vec<ProfileEdge>,
     mut holes: Vec<Vec<ProfileEdge>>,
     height: f64,
     accuracy: Accuracy,
-) -> Result<BrepEnvelope, GeometryError> {
+    record_sides: bool,
+) -> Result<ExtrusionBuild, GeometryError> {
     frame.validate()?;
     accuracy.validate()?;
     dimensions(&[height])?;
@@ -48,29 +63,7 @@ pub fn arc_edged_extrusion_with_holes(
             "arc-edged extrusion height is below geometric resolution".into(),
         ));
     }
-    if validate_arc_profile_loop(&outer, g)? < 0.0 {
-        outer = outer.iter().rev().map(ProfileEdge::reversed).collect();
-    }
-    for (index, hole) in holes.iter_mut().enumerate() {
-        if validate_arc_profile_loop(hole, g)? > 0.0 {
-            *hole = hole.iter().rev().map(ProfileEdge::reversed).collect();
-        }
-        for hole_edge in hole.iter() {
-            for outer_edge in &outer {
-                if !profile_edge_intersections(hole_edge, outer_edge, g).is_empty() {
-                    return Err(GeometryError::InvalidGeometry(format!(
-                        "arc-edged profile hole {index} touches its outer boundary"
-                    )));
-                }
-            }
-        }
-        if !loop_inside(hole, &outer, g) {
-            return Err(GeometryError::InvalidGeometry(format!(
-                "arc-edged profile hole {index} lies outside the outer boundary"
-            )));
-        }
-    }
-    check_hole_pairs(&holes, g)?;
+    let mut sides = orient_loops(&mut outer, &mut holes, g, record_sides)?;
 
     let mut builder = Builder::new(id, accuracy)?;
     let profiles = std::iter::once(outer).chain(holes).collect::<Vec<_>>();
@@ -86,7 +79,7 @@ pub fn arc_edged_extrusion_with_holes(
         z: scale(frame.z, -1.0),
         ..frame
     };
-    add_cap_faces(
+    let caps = add_cap_faces(
         &mut builder,
         &profiles,
         &loops,
@@ -95,8 +88,58 @@ pub fn arc_edged_extrusion_with_holes(
         bounds,
     )?;
 
-    add_side_faces(&mut builder, &profiles, &loops, frame, height, g)?;
-    builder.finish_solid()
+    add_side_faces(
+        &mut builder,
+        &profiles,
+        &loops,
+        frame,
+        height,
+        g,
+        &mut sides,
+    )?;
+    Ok((builder.finish_solid()?, caps, sides))
+}
+
+fn orient_loops(
+    outer: &mut Vec<ProfileEdge>,
+    holes: &mut [Vec<ProfileEdge>],
+    g: f64,
+    record_sides: bool,
+) -> Result<Vec<ExtrusionRingFaces>, GeometryError> {
+    let mut sides = Vec::new();
+    let outer_reversed = validate_arc_profile_loop(outer, g)? < 0.0;
+    if record_sides {
+        sides.push(ExtrusionRingFaces::new(outer.len(), outer_reversed));
+    }
+    if outer_reversed {
+        *outer = outer.iter().rev().map(ProfileEdge::reversed).collect();
+    }
+    for (index, hole) in holes.iter_mut().enumerate() {
+        let reversed = validate_arc_profile_loop(hole, g)? > 0.0;
+        if record_sides {
+            sides.push(ExtrusionRingFaces::new(hole.len(), reversed));
+        }
+        if reversed {
+            *hole = hole.iter().rev().map(ProfileEdge::reversed).collect();
+        }
+        for hole_edge in hole.iter() {
+            for outer_edge in outer.iter() {
+                if !profile_edge_intersections(hole_edge, outer_edge, g).is_empty() {
+                    return Err(GeometryError::InvalidGeometry(format!(
+                        "arc-edged profile hole {index} touches its outer boundary"
+                    )));
+                }
+            }
+        }
+        if !loop_inside(hole, outer, g) {
+            return Err(GeometryError::InvalidGeometry(format!(
+                "arc-edged profile hole {index} lies outside the outer boundary"
+            )));
+        }
+    }
+    check_hole_pairs(holes, g)?;
+
+    Ok(sides)
 }
 
 fn check_hole_pairs(holes: &[Vec<ProfileEdge>], g: f64) -> Result<(), GeometryError> {
@@ -255,7 +298,7 @@ fn add_cap_faces(
     top_frame: Frame3,
     bottom_frame: Frame3,
     bounds: [[f64; 2]; 2],
-) -> Result<(), GeometryError> {
+) -> Result<ExtrusionCaps, GeometryError> {
     let top_outer = cap_uses(
         builder,
         &profiles[0],
@@ -282,14 +325,14 @@ fn add_cap_faces(
         .zip(&loops[1..])
         .map(|(edges, profile)| cap_uses(builder, edges, profile, false, top_frame, bottom_frame))
         .collect::<Result<Vec<_>, _>>()?;
-    builder.face_with_holes(
+    let top = builder.face_with_holes_id(
         "top",
         SurfaceGeometry::Plane { frame: top_frame },
         bounds,
         top_outer,
         top_holes,
     )?;
-    builder.face_with_holes(
+    let bottom = builder.face_with_holes_id(
         "bottom",
         SurfaceGeometry::Plane {
             frame: bottom_frame,
@@ -297,7 +340,8 @@ fn add_cap_faces(
         [bounds[0], [-bounds[1][1], -bounds[1][0]]],
         bottom_outer,
         bottom_holes,
-    )
+    )?;
+    Ok(ExtrusionCaps { bottom, top })
 }
 
 fn cap_uses(
@@ -357,6 +401,7 @@ fn add_side_faces(
     frame: Frame3,
     height: f64,
     g: f64,
+    sides: &mut [ExtrusionRingFaces],
 ) -> Result<(), GeometryError> {
     for (loop_index, (edges, profile)) in profiles.iter().zip(loops).enumerate() {
         for (index, edge) in edges.iter().enumerate() {
@@ -394,26 +439,30 @@ fn add_side_faces(
                 bottom_sense,
                 top_sense,
             };
-            match edge {
-                ProfileEdge::Line { .. } => {
-                    add_plane_side(builder, profile, &side.face)?;
-                }
+            let face = match edge {
+                ProfileEdge::Line { .. } => add_plane_side(builder, profile, &side.face)?,
                 ProfileEdge::Arc {
                     center,
                     radius,
                     start_angle,
                     sweep_angle,
-                } => {
-                    add_cylinder_side(
-                        builder,
-                        profile,
-                        &side,
-                        *center,
-                        *radius,
-                        *start_angle,
-                        *sweep_angle,
-                    )?;
-                }
+                } => add_cylinder_side(
+                    builder,
+                    profile,
+                    &side,
+                    *center,
+                    *radius,
+                    *start_angle,
+                    *sweep_angle,
+                )?,
+            };
+            if let Some(ring) = sides.get_mut(loop_index) {
+                ring.faces.push(face);
+            }
+        }
+        if let Some(ring) = sides.get_mut(loop_index) {
+            if ring.direction == Orientation::Reverse {
+                ring.faces.reverse();
             }
         }
     }
@@ -428,7 +477,7 @@ fn add_cylinder_side(
     radius: f64,
     start_angle: f64,
     sweep_angle: f64,
-) -> Result<(), GeometryError> {
+) -> Result<BuiltFaceId, GeometryError> {
     let &OrientedSide {
         face:
             SideFace {
@@ -448,8 +497,7 @@ fn add_cylinder_side(
         ..frame
     };
     let uses = cylinder_side_uses(profile, side, start_angle, end_angle);
-    let face_id = builder.brep.topology.faces.len();
-    builder.face(
+    let face_id = builder.face_id(
         &format!("side-{loop_index}-{index}"),
         SurfaceGeometry::Cylinder {
             frame: circle_frame,
@@ -465,9 +513,9 @@ fn add_cylinder_side(
         uses,
     )?;
     if !forward {
-        builder.brep.topology.faces[face_id].sense = Orientation::Reverse;
+        builder.brep.topology.faces[face_id.0 as usize].sense = Orientation::Reverse;
     }
-    Ok(())
+    Ok(face_id)
 }
 
 fn cylinder_side_uses(

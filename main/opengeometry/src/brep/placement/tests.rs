@@ -125,3 +125,16 @@ fn invalid_scale_revision_overflow_and_precision_are_structured_errors() {
         Err(GeometryError::LimitExceeded(_))
     ));
 }
+
+#[test]
+fn placed_rejects_an_invalid_input_before_placing_it() {
+    let mut input =
+        primitives::sphere("s".into(), Frame3::IDENTITY, 1.0, coarse_accuracy(1e-6)).unwrap();
+    input.id.clear();
+    assert_eq!(
+        placed(&input, Frame3::IDENTITY, f64::NAN).map(|_| ()),
+        Err(GeometryError::InvalidTopology(
+            "BRep identity is empty".into()
+        ))
+    );
+}

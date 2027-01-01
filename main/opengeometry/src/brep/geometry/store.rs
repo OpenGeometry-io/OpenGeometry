@@ -103,6 +103,15 @@ impl Default for GeometryStore {
     }
 }
 
+impl CurveView<'_> {
+    pub(crate) fn prevalidated_point(&self, t: f64) -> Result<Point3, GeometryError> {
+        match self.geometry {
+            CurveGeometry::Intersection { .. } => self.point_at(t),
+            curve => curve.prevalidated_elementary_point(t),
+        }
+    }
+}
+
 impl Curve for CurveView<'_> {
     fn point_at(&self, t: f64) -> Result<Point3, GeometryError> {
         match self.geometry {

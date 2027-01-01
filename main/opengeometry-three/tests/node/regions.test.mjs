@@ -116,14 +116,15 @@ test('an island in the hole of a frame keeps its own hole in every operand order
   assert.deepEqual(nestOf(OpenGeometry.booleanRegions2D([frame, island], [], 'union'), pointXs), expected);
 });
 
-test('a boundary that cannot be closed is InvalidTopology with the 2.0 text', () => {
+test('a short shared edge near the end of a long boundary closes the union', () => {
   const long = region(0, 0, 1000, 1);
   const besideItsEnd = region(999.9995, 1, 1000.5, 2);
-  assert.throws(
-    () => OpenGeometry.booleanRegions2D([long], [besideItsEnd], 'union'),
-    (error) => failsWith('InvalidTopology')(error) && error instanceof Error
-      && error.message.includes('Boolean regions produced an open boundary'),
-  );
+  const united = OpenGeometry.booleanRegions2D([long], [besideItsEnd], 'union');
+
+  assert.equal(united.length, 1);
+  assert.equal(united[0]?.outer.length, 8);
+  assert.equal(united[0]?.holes.length, 0);
+  assert(Math.abs(area(united) - (1000 + (1000.5 - 999.9995))) < 1e-9);
 });
 
 test('two wall pieces whose mitre faces cross at a 0.003 degree bend unite to one region', () => {
@@ -318,4 +319,22 @@ test('the tolerance is 1e-6, the same input gives the same output, and the graph
   geometry.stop();
   assert.equal(geometry.events.length, 0);
   assert.deepEqual(OpenGeometry.markStats(), before);
+});
+
+test('a curved boolean gives the same regions for plain input and for input that JSON must serialise', () => {
+  const asJson = (value) => Object.assign([...value], { toJSON: () => value });
+  const same = (a, b, operation) => assert.deepEqual(
+    OpenGeometry.booleanCurvedRegions2D(a, b, operation),
+    OpenGeometry.booleanCurvedRegions2D(asJson(a), asJson(b), operation),
+  );
+  const cases = [
+    [[curvedRegion(-0, -0, 4, 4, [1, 1, 2, 2]), sector(0, 1)], [curvedRegion(3, -1, 6, 2), disk(-0, 0.5)]],
+    [[sector(0, Math.PI / 2)], [curvedRegion(1.2, -0.2, 1.8, 2.2)]],
+    [[curvedRegion(0, 0, 1, 1), curvedRegion(1, 0, 2, 1)], [curvedRegion(0.5, 0, 1.5, 1)]],
+  ];
+  for (const [a, b] of cases) {
+    same(a, b, 'union');
+    same(a, b, 'intersection');
+    same(a, b, 'subtraction');
+  }
 });
