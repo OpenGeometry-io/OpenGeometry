@@ -1,3 +1,4 @@
+mod corner_normals;
 mod curved_trims;
 mod display;
 mod seams;

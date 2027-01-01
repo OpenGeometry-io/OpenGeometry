@@ -2,7 +2,9 @@ use crate::brep::{
     coverage_gap, BrepEnvelope, CurveGeometry, EdgeGeometry, Face, Frame3, GeometryError, HalfEdge,
     Orientation, SurfaceGeometry,
 };
-use crate::geom2d::{probe_reach, reversed_ring, winding, CurveEdge2, CurveRegion2, Pt2};
+use crate::geom2d::{
+    probe_reach, reversed_ring, ring_area, winding, CurveEdge2, CurveRegion2, Pt2,
+};
 use crate::math::{dot, Point3};
 
 struct FaceBoundary {
@@ -51,7 +53,7 @@ pub(super) fn face_region(
     base: Frame3,
 ) -> Result<CurveRegion2, GeometryError> {
     let mut edges = loop_edges(host, face.trim.outer, base)?;
-    if area(&edges) > 0.0 {
+    if ring_area(&edges) > 0.0 {
         edges = reversed_ring(&edges);
     }
     let holes = face
@@ -60,7 +62,7 @@ pub(super) fn face_region(
         .iter()
         .map(|loop_id| {
             let mut ring = loop_edges(host, *loop_id, base)?;
-            if area(&ring) < 0.0 {
+            if ring_area(&ring) < 0.0 {
                 ring = reversed_ring(&ring);
             }
             Ok(ring)
@@ -186,10 +188,6 @@ fn halfedge_edge(
         }
         _ => return Err(coverage()),
     })
-}
-
-pub(super) fn area(ring: &[CurveEdge2]) -> f64 {
-    ring.iter().map(CurveEdge2::twice_area).sum::<f64>() / 2.0
 }
 
 pub(crate) fn sectional_regions(
@@ -384,7 +382,7 @@ fn section_rings(
             end = next.point(1.0);
             ring.push(next);
         }
-        if area(&ring).abs() <= tolerance * tolerance {
+        if ring_area(&ring).abs() <= tolerance * tolerance {
             return Err(coverage());
         }
         rings.push(ring);
@@ -474,7 +472,7 @@ fn nested_regions(
             regions.push((
                 index,
                 CurveRegion2 {
-                    outer: if area(ring) < 0.0 {
+                    outer: if ring_area(ring) < 0.0 {
                         ring.clone()
                     } else {
                         reversed_ring(ring)
@@ -495,11 +493,11 @@ fn nested_regions(
                 depths[*outer] + 1 == depths[index]
                     && winding(samples[index], &region.outer, tolerance) != 0
             })
-            .map(|(parent, (_, region))| (parent, area(&region.outer).abs()))
+            .map(|(parent, (_, region))| (parent, ring_area(&region.outer).abs()))
             .min_by(|left, right| left.1.total_cmp(&right.1))
             .map(|(parent, _)| parent)
             .ok_or_else(coverage)?;
-        regions[parent].1.holes.push(if area(ring) > 0.0 {
+        regions[parent].1.holes.push(if ring_area(ring) > 0.0 {
             ring.clone()
         } else {
             reversed_ring(ring)

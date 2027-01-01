@@ -3,9 +3,9 @@ mod noisy;
 mod polyline;
 mod ring;
 
-use crate::geom2d::boolean2d::distance_to_segment;
 use crate::geom2d::curved_boolean2d::{CurveEdge2, CurveRegion2};
 use crate::geom2d::offset::{offset_ring_variable, OffsetError, OffsetHole};
+use crate::geom2d::poly2d::distance_to_segment;
 use crate::geom2d::poly2d::Pt2;
 use crate::geom2d::tests::DEFAULT_EPS;
 

@@ -1,8 +1,7 @@
-use super::face_trim::face_contains_uv;
 use crate::brep::{
-    unit, BrepEnvelope, CurveGeometry, Frame3, GeometryError, Orientation, Surface, SurfaceGeometry,
+    BrepEnvelope, CurveGeometry, Frame3, GeometryError, Orientation, SurfaceGeometry,
 };
-use crate::geom2d::Pt2;
+use crate::geom2d::{Edge2, Pt2};
 use crate::math::{cross, dot, norm, scale, sub, Point3};
 
 pub(crate) struct PlanarFace {
@@ -10,6 +9,38 @@ pub(crate) struct PlanarFace {
     pub(crate) frame: Frame3,
     pub(crate) polygon: Vec<Point3>,
     pub(crate) holes: Vec<Vec<Point3>>,
+}
+
+impl PlanarFace {
+    fn rings(&self) -> impl Iterator<Item = &Vec<Point3>> {
+        std::iter::once(&self.polygon).chain(&self.holes)
+    }
+
+    fn has_edge(&self, ends: [Point3; 2]) -> bool {
+        ends.iter()
+            .all(|end| self.rings().flatten().any(|corner| corner == end))
+    }
+
+    fn edge_shared_with(&self, other: &PlanarFace) -> Option<[Point3; 2]> {
+        self.rings()
+            .flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)))
+            .map(|(&from, &to)| [from, to])
+            .find(|&ends| other.has_edge(ends))
+    }
+}
+
+pub(crate) type FacesInOnePlane<'a> = [&'a PlanarFace; 2];
+
+pub(crate) fn faces_in_one_plane<'a>(
+    first: &'a [PlanarFace],
+    second: &'a [PlanarFace],
+    tolerance: f64,
+) -> Vec<FacesInOnePlane<'a>> {
+    first
+        .iter()
+        .flat_map(|a| second.iter().map(move |b| [a, b]))
+        .filter(|[a, b]| lie_in_one_plane(a, b, tolerance))
+        .collect()
 }
 
 pub(crate) fn planar_faces(
@@ -123,112 +154,153 @@ fn ring_points(brep: &BrepEnvelope, loop_id: u32) -> Result<Vec<Point3>, Geometr
         .collect()
 }
 
-pub(crate) fn planar_section_segments(
-    brep: &BrepEnvelope,
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum PlaneSide {
+    Above,
+    Below,
+}
+
+impl PlaneSide {
+    pub(crate) fn other(self) -> Self {
+        match self {
+            PlaneSide::Above => PlaneSide::Below,
+            PlaneSide::Below => PlaneSide::Above,
+        }
+    }
+}
+
+struct SectionCorner {
+    point: Point3,
+    distance: f64,
+    above: bool,
+}
+
+pub(crate) fn planar_section_loops(
     faces: &[PlanarFace],
-    section: Frame3,
-    tolerance: f64,
-) -> Result<Vec<(Pt2, Pt2)>, GeometryError> {
-    let mut segments = Vec::<(Pt2, Pt2)>::new();
-    for source in faces {
-        let direction = cross(source.frame.z, section.z);
-        if norm(direction) <= 1.0e-10 {
-            continue;
+    section: &PlanarFace,
+    side: PlaneSide,
+    in_one_plane: &[FacesInOnePlane],
+) -> Vec<Edge2> {
+    let plane = section.frame;
+    let (level, beside): (Vec<&FacesInOnePlane>, Vec<&FacesInOnePlane>) = in_one_plane
+        .iter()
+        .partition(|[own, _]| own.id == section.id);
+    let level = level
+        .iter()
+        .flat_map(|[_, face]| face.rings().flatten().copied())
+        .collect::<Vec<_>>();
+    let beside = beside
+        .iter()
+        .filter_map(|[own, face]| Some((section.edge_shared_with(own)?, *face)))
+        .collect::<Vec<_>>();
+    let crossing = |face: &PlanarFace, below: &SectionCorner, above: &SectionCorner| {
+        let point = plane_crossing(below, above);
+        let ends = [below.point, above.point];
+        let shared = beside
+            .iter()
+            .filter(|_| below.distance != 0.0 && above.distance != 0.0)
+            .find(|(_, end)| end.has_edge(ends))
+            .and_then(|(edge, end)| Some((nearest_on_line(*edge, ends)?, end.id == face.id)));
+        match shared {
+            Some((corner, true)) => [corner; 2],
+            Some((corner, false)) => [point, corner],
+            None => [point; 2],
         }
-        let direction = unit(direction)?;
-        let crossings = section_crossings(source, section, direction, tolerance);
-        let face = &brep.topology.faces[source.id as usize];
-        let surface = brep.geometry.surface(face.surface)?;
-        for pair in crossings.windows(2) {
-            if norm(sub(pair[0], pair[1])) <= tolerance {
-                continue;
+    };
+    let corner = |&point: &Point3| {
+        let distance = dot(plane.z, sub(point, plane.origin));
+        let rounding = 64.0 * f64::EPSILON * (norm(point) + norm(plane.origin));
+        if distance.abs() <= rounding || level.contains(&point) {
+            SectionCorner {
+                point,
+                distance: 0.0,
+                above: side == PlaneSide::Below,
             }
-            let midpoint = scale(
-                [
-                    pair[0][0] + pair[1][0],
-                    pair[0][1] + pair[1][1],
-                    pair[0][2] + pair[1][2],
-                ],
-                0.5,
-            );
-            let on_trim_edge = on_source_trim_edge(source, midpoint, tolerance);
-            if face_contains_uv(brep, face, surface.project(midpoint, None)?)? != Some(true)
-                && !on_trim_edge
-            {
-                continue;
-            }
-            let a = section.local(pair[0]);
-            let b = section.local(pair[1]);
-            let mut from = Pt2::new(a[0], a[1]);
-            let mut to = Pt2::new(b[0], b[1]);
-            let edge = sub(pair[1], pair[0]);
-            if dot(cross(edge, section.z), source.frame.z) < 0.0 {
-                std::mem::swap(&mut from, &mut to);
-            }
-            segments.push((from, to));
-        }
-    }
-    Ok(segments)
-}
-
-fn section_crossings(
-    source: &PlanarFace,
-    section: Frame3,
-    direction: Point3,
-    tolerance: f64,
-) -> Vec<Point3> {
-    let mut crossings = Vec::new();
-    for ring in std::iter::once(&source.polygon).chain(&source.holes) {
-        for index in 0..ring.len() {
-            let from = ring[index];
-            let to = ring[(index + 1) % ring.len()];
-            let from_distance = dot(section.z, sub(from, section.origin));
-            let to_distance = dot(section.z, sub(to, section.origin));
-            if from_distance.abs() <= tolerance {
-                crossings.push(from);
-            }
-            if (from_distance < -tolerance && to_distance > tolerance)
-                || (from_distance > tolerance && to_distance < -tolerance)
-            {
-                let fraction = from_distance / (from_distance - to_distance);
-                crossings.push([
-                    from[0] + fraction * (to[0] - from[0]),
-                    from[1] + fraction * (to[1] - from[1]),
-                    from[2] + fraction * (to[2] - from[2]),
-                ]);
+        } else {
+            SectionCorner {
+                point,
+                distance,
+                above: distance > 0.0,
             }
         }
-    }
-    crossings.sort_by(|left, right| dot(*left, direction).total_cmp(&dot(*right, direction)));
-    crossings.dedup_by(|left, right| norm(sub(*left, *right)) <= tolerance);
-    crossings
-}
-
-fn on_source_trim_edge(source: &PlanarFace, midpoint: Point3, tolerance: f64) -> bool {
-    std::iter::once(&source.polygon)
-        .chain(&source.holes)
-        .any(|ring| {
-            ring.iter().enumerate().any(|(index, &from)| {
-                let to = ring[(index + 1) % ring.len()];
-                let edge = sub(to, from);
-                let length_squared = dot(edge, edge);
-                if length_squared <= tolerance * tolerance {
-                    return false;
+    };
+    let mut edges = Vec::new();
+    for face in faces {
+        let (mut rising, mut falling) = (Vec::new(), Vec::new());
+        for ring in face.rings() {
+            let corners = ring.iter().map(corner).collect::<Vec<_>>();
+            for (from, to) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+                match (from.above, to.above) {
+                    (false, true) => rising.push(crossing(face, from, to)),
+                    (true, false) => falling.push(crossing(face, to, from)),
+                    _ => {}
                 }
-                let fraction = dot(sub(midpoint, from), edge) / length_squared;
-                fraction >= -tolerance
-                    && fraction <= 1.0 + tolerance
-                    && norm(sub(sub(midpoint, from), scale(edge, fraction))) <= tolerance
-            })
-        })
+            }
+        }
+        if rising.len() > 1 {
+            let direction = cross(plane.z, face.frame.z);
+            let along = |left: &[Point3; 2], right: &[Point3; 2]| {
+                dot(left[0], direction).total_cmp(&dot(right[0], direction))
+            };
+            rising.sort_by(along);
+            falling.sort_by(along);
+        }
+        for ([from, start], [to, end]) in falling.into_iter().zip(rising) {
+            edges.push((from, to));
+            edges.extend([(start, from), (to, end)].iter().filter(|(a, b)| a != b));
+        }
+    }
+    edges
+        .into_iter()
+        .map(|(from, to)| (local_point(from, plane), local_point(to, plane)))
+        .collect()
+}
+
+fn lie_in_one_plane(a: &PlanarFace, b: &PlanarFace, tolerance: f64) -> bool {
+    outline_on_plane(a.frame, &b.polygon, tolerance)
+        || outline_on_plane(b.frame, &a.polygon, tolerance)
+}
+
+pub(crate) fn outline_on_plane(plane: Frame3, outline: &[Point3], tolerance: f64) -> bool {
+    outline
+        .iter()
+        .all(|&point| dot(plane.z, sub(point, plane.origin)).abs() <= tolerance)
+}
+
+fn plane_crossing(below: &SectionCorner, above: &SectionCorner) -> Point3 {
+    if below.distance == 0.0 {
+        return below.point;
+    }
+    if above.distance == 0.0 {
+        return above.point;
+    }
+    let fraction = below.distance / (below.distance - above.distance);
+    std::array::from_fn(|axis| {
+        below.point[axis] + fraction * (above.point[axis] - below.point[axis])
+    })
+}
+
+fn nearest_on_line([start, end]: [Point3; 2], [from, to]: [Point3; 2]) -> Option<Point3> {
+    let (along, other) = (sub(end, start), sub(to, from));
+    let normal = cross(along, other);
+    let square = dot(normal, normal);
+    if square <= f64::EPSILON * dot(along, along) * dot(other, other) {
+        return None;
+    }
+    let fraction = dot(cross(sub(from, start), other), normal) / square;
+    Some(std::array::from_fn(|axis| {
+        start[axis] + fraction * along[axis]
+    }))
 }
 
 pub(crate) fn local_ring(points: &[Point3], frame: Frame3) -> Vec<Pt2> {
     points
         .iter()
-        .map(|point| {
-            let local = frame.local(*point);
-            Pt2::new(local[0], local[1])
-        })
-        .collect::<Vec<_>>()
+        .map(|&point| local_point(point, frame))
+        .collect()
+}
+
+fn local_point(point: Point3, frame: Frame3) -> Pt2 {
+    let local = frame.local(point);
+    Pt2::new(local[0], local[1])
 }

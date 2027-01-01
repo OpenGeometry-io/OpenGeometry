@@ -1,6 +1,6 @@
 use super::tidy::angle;
-use crate::geom2d::boolean2d::distance_to_segment;
 use crate::geom2d::curved_boolean2d::{CurveEdge2, CurveRegion2};
+use crate::geom2d::poly2d::distance_to_segment;
 use crate::geom2d::poly2d::Pt2;
 use std::f64::consts::PI;
 
