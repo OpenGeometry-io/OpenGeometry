@@ -39,6 +39,9 @@ All notable changes to the `opengeometry` package are in this file. The format f
 
 ### Fixed
 
+- Subtracting boxes that touch along full faces, in a pair, a row or a 2 × 2 grid, from a prism
+  that is not a cuboid, or a box from a solid with a flat face split in two coplanar parts, no
+  longer fails with "layered planar cap has no source face".
 - Planar faces that meet in one corner over smooth edges get one shared normal there. With four
   or more faces each face had another normal, and a faceted curved surface showed light and dark
   facets. Each face counts by its angle at the corner, and a sharp edge divides the faces.

@@ -17,6 +17,7 @@ mod planar_near_planes;
 mod planar_oblique;
 mod planar_polyhedra;
 mod planar_shallow_ends;
+mod planar_touching_cuts;
 mod shell;
 mod shell_necks;
 mod sphere_cylinder;
