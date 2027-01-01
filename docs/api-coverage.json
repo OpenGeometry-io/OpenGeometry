@@ -525,6 +525,11 @@
     "page": "opengeometry/api/constants"
   },
   {
+    "export": "OG_SUPPORTS_PARTIAL_REVOLVE",
+    "kind": "value",
+    "page": "opengeometry/api/constants"
+  },
+  {
     "export": "OG_OPERATION_UNION",
     "kind": "value",
     "page": "opengeometry/api/constants"

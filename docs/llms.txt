@@ -28,7 +28,7 @@ Points and vectors are `[x, y, z]` arrays, units are metres and Y is up. Await `
 - [Primitives](https://docs.opengeometry.io/opengeometry/guides/primitives.md): Make wires and solids from parameters, on the default plane or on a plane of your own.
 - [Extrude](https://docs.opengeometry.io/opengeometry/guides/extrude.md): Raise a closed wire along its plane normal into a solid, with holes.
 - [Sweep](https://docs.opengeometry.io/opengeometry/guides/sweep.md): Move a profile along a path of lines and arcs into a solid, an open sheet, or a closed ring.
-- [Revolve](https://docs.opengeometry.io/opengeometry/guides/revolve.md): Turn a closed line-and-arc profile a full turn about an axis in its plane.
+- [Revolve](https://docs.opengeometry.io/opengeometry/guides/revolve.md): Turn a closed line-and-arc profile a full or partial turn about an axis in its plane.
 
 ## Guides / Edit bodies
 
@@ -94,4 +94,4 @@ Points and vectors are `[x, y, z]` arrays, units are metres and Y is up. Await `
 ## API Reference / Errors and constants
 
 - [OGError](https://docs.opengeometry.io/opengeometry/api/og-error.md): The error class every call throws, with the types ErrorDetails and OperateErrorDetails.
-- [Constants](https://docs.opengeometry.io/opengeometry/api/constants.md): The kind constants for primitives, operations and transforms, the typed parameter helpers and their types, and the region tolerance.
+- [Constants](https://docs.opengeometry.io/opengeometry/api/constants.md): The kind constants for primitives, operations and transforms, the typed parameter helpers and their types, the region tolerance and the partial revolve flag.
