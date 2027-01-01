@@ -133,10 +133,10 @@ fn waists_of_three_to_twenty_four_steps_over_a_rise_of_1_4118_cut_cleanly() {
     }
 }
 
-const FLOORKIT_SECTION_CLIPPER: &str = include_str!("fixtures/floorkit-section-clipper.json");
+const SECTION_CLIPPER: &str = include_str!("fixtures/section-half-space-clipper.json");
 
 #[test]
-fn an_eight_step_waist_clipped_by_floorkits_section_half_space_tessellates() {
+fn an_eight_step_waist_clipped_by_a_section_half_space_tessellates() {
     let outline = vec![
         [0.0, 0.0],
         [0.0013254343282881683, 0.0],
@@ -167,7 +167,7 @@ fn an_eight_step_waist_clipped_by_floorkits_section_half_space_tessellates() {
         Accuracy::STANDARD,
     )
     .unwrap();
-    let clipper = BrepEnvelope::from_json(FLOORKIT_SECTION_CLIPPER).unwrap();
+    let clipper = BrepEnvelope::from_json(SECTION_CLIPPER).unwrap();
     let body = boolean_brep(&flight, &clipper, BooleanOp::Subtraction, "near".into())
         .unwrap()
         .brep;

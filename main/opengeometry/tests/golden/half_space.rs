@@ -17,7 +17,7 @@ use serde_json::{json, to_value, Value};
 use std::f64::consts::PI;
 use std::fs;
 
-const CLIPPER: &str = include_str!("../booleans/fixtures/floorkit-section-clipper.json");
+const CLIPPER: &str = include_str!("../booleans/fixtures/section-half-space-clipper.json");
 
 const OUTCOMES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

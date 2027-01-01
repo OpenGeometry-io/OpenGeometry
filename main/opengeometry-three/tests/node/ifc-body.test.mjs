@@ -7,7 +7,7 @@ import {
 import { graph } from '../../../dist/testing.js';
 import { boot, cuboid, failsWith } from './support.mjs';
 
-function floorkitContract(body) {
+function exchangeContract(body) {
   if (body.schema_version !== 2 || body.length_unit !== 'metre' || body.up_axis !== 'Z'
     || body.coordinate_space !== 'world') {
     throw new Error('Invalid Rust-prepared analytic exchange contract');
@@ -22,10 +22,10 @@ function points(body) {
     .filter((point) => point.length === 3);
 }
 
-test("exportIfcBody passes floorkit's exchange contract check", async () => {
+test('exportIfcBody passes an exchange contract check', async () => {
   await boot();
   const body = cuboid('ifc-contract');
-  const exported = floorkitContract(OpenGeometry.exportIfcBody(body));
+  const exported = exchangeContract(OpenGeometry.exportIfcBody(body));
   assert.equal(exported.representation_type, 'AdvancedBrep');
   assert.equal(exported.solids.length, 1);
   assert.equal(exported.faces.length, 6);
@@ -51,7 +51,7 @@ test('a body with a cavity exports as CSG with an IfcBooleanResult difference', 
   const tool = new Solid(OG_PRIMITIVE_CUBOID, { width: 1, height: 1, depth: 1 }, { ogId: 'ifc-tool' });
   tool.transform(OG_TRANSFORM_TRANSLATE, { offset: [0, 1, 0] });
   host.operate(OG_OPERATION_SUBTRACT, { tools: [tool] });
-  const exported = floorkitContract(OpenGeometry.exportIfcBody(host));
+  const exported = exchangeContract(OpenGeometry.exportIfcBody(host));
   assert.equal(exported.representation_type, 'CSG');
   const result = exported.entities.find((entity) => entity.entity_type === 'IfcBooleanResult');
   assert.deepEqual(result?.attributes[0], { kind: 'Enum', value: 'DIFFERENCE' });
