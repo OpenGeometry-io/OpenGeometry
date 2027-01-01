@@ -1,5 +1,6 @@
 import { call } from '../kernel/kernel-session';
-import { encode, operationParams, polylinePoints } from '../world-graph/codec';
+import { encode, polylinePoints } from '../world-graph/codec';
+import { operationParams } from '../world-graph/operation-codec';
 import { primitiveJson } from '../world-graph/polyhedron-codec';
 import { creation, worldGraph } from '../world-graph/world-graph-client';
 import type { BodyOptions } from './body-options';

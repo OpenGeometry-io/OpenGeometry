@@ -139,3 +139,15 @@ test('partial revolve sign chooses the intended side and rejected edits preserve
     assert.deepEqual(quarter.getBrep(), old);
   }
 });
+
+test('an angle that is not a finite number is refused, not built as a full turn', async () => {
+  await boot();
+  const profile = upright(polygon([[1, 0], [2, 0], [2, 1], [1, 1]]));
+  const quarter = new Solid(OG_OPERATION_REVOLVE, { profile, angle: Math.PI / 2 });
+  const old = quarter.getBrep();
+  for (const angle of [Number.NaN, Infinity, -Infinity, null, '1.5']) {
+    assert.throws(() => new Solid(OG_OPERATION_REVOLVE, { profile, angle }), failsWith('InvalidParameter'));
+    assert.throws(() => quarter.rebuild(OG_OPERATION_REVOLVE, { profile, angle }), failsWith('InvalidParameter'));
+    assert.deepEqual(quarter.getBrep(), old);
+  }
+});
