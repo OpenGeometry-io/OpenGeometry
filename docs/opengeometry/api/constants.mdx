@@ -1,6 +1,6 @@
 ---
 title: Constants
-description: The kind constants for primitives, operations and transforms, the typed parameter helpers and their types, and the region tolerance.
+description: The kind constants for primitives, operations and transforms, the typed parameter helpers and their types, the region tolerance and the partial revolve flag.
 icon: list-check
 ---
 
@@ -73,7 +73,7 @@ Each helper returns its argument unchanged. It only gives the object a type, so 
 | `OG_PRIMITIVE_PARAMS_POLYSOLID`         | `PolysolidParams`               |
 | `OG_OPERATION_PARAMS_EXTRUDE`           | `{ profile, holes?, distance }` |
 | `OG_OPERATION_PARAMS_SWEEP`             | `{ profile, path, caps? }`      |
-| `OG_OPERATION_PARAMS_REVOLVE`           | `{ profile, axis?, angle? }`            |
+| `OG_OPERATION_PARAMS_REVOLVE`           | `{ profile, axis?, angle? }`    |
 | `OG_PRIMITIVE_PARAMS_SLOT_PRISM`        | `SlotPrismParams`               |
 | `OG_PRIMITIVE_PARAMS_ROUNDED_BOX`       | `RoundedBoxParams`              |
 | `OG_PRIMITIVE_PARAMS_PIPE_SEGMENT`      | `PipeSegmentParams`             |
@@ -130,3 +130,7 @@ console.log(sector.validity().valid);
 ## OG_REGION_TOLERANCE
 
 `1e-6`. The fixed tolerance, in metres, of the 2D region calls.
+
+## OG_SUPPORTS_PARTIAL_REVOLVE
+
+`true`. The SDK accepts an `angle` in `OG_OPERATION_REVOLVE`, for a partial turn. See [Revolve](/opengeometry/guides/revolve). Older versions do not export it.
