@@ -12,7 +12,8 @@ import type {
 } from '../dto/polyhedron';
 import { bodyKey, currentRuntime, runtime } from '../runtime/runtime-state';
 import { decodeBooleanLineage } from '../world-graph/boolean-lineage-codec';
-import { decodeShapeReport, encode, operationParams, scope } from '../world-graph/codec';
+import { decodeShapeReport, encode, scope } from '../world-graph/codec';
+import { operationParams } from '../world-graph/operation-codec';
 import { decodeExtrusionCreation } from '../world-graph/extrusion-receipt-codec';
 import { creation, node, worldGraph } from '../world-graph/world-graph-client';
 import { Body } from './body';

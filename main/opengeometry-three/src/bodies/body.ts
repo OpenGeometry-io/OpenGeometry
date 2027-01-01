@@ -18,7 +18,8 @@ import {
 } from '../rendering/materials/material-pool';
 import type { GeometryRecord } from '../rendering/records/geometry-record';
 import { bodyKey, runtime } from '../runtime/runtime-state';
-import { encode, operationParams, polylinePoints, scope } from '../world-graph/codec';
+import { encode, polylinePoints, scope } from '../world-graph/codec';
+import { operationParams } from '../world-graph/operation-codec';
 import { primitiveJson } from '../world-graph/polyhedron-codec';
 import { node, worldGraph } from '../world-graph/world-graph-client';
 import type { Appearance, BodyOptions } from './body-options';

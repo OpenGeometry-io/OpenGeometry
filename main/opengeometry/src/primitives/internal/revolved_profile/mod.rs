@@ -1,3 +1,5 @@
+pub(super) mod partial;
+
 use crate::brep::{
     boundary, plane_boundary, unit, uv_line, Accuracy, BrepEnvelope, Builder, CurveGeometry,
     EdgeGeometry, Frame3, GeometryError, Orientation, Surface, SurfaceGeometry, Use,

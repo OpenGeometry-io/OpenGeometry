@@ -28,6 +28,9 @@ All notable changes to the `opengeometry` package are in this file. The format f
   neighbours that come into one plane are merged. Faces and corners that stay keep their ids, and
   the report names the created, removed, merged and folded faces. New types: `PolyhedronEdit`,
   `CornerOrEdgePoint`, `PolyhedronEditResult` and `PolyhedronEditReport`.
+- Revolve accepts an optional signed `angle` in radians for exact capped partial turns.
+  Line-and-arc profiles retain analytic plane, cylinder, cone, sphere and torus faces.
+  Omitting the angle preserves the existing full-turn behavior.
 
 ### Changed
 

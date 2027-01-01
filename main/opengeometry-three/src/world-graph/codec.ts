@@ -28,21 +28,6 @@ export function scope(options?: { instances?: 'all' }): string {
   return encode(options?.instances === 'all' ? 'AllInstances' : 'Node');
 }
 
-export function operationParams(kind: string, params: Record<string, unknown>, call: string): Record<string, unknown> {
-  if (kind === 'Extrude') {
-    const holes = params['holes'] ?? [];
-    if (!Array.isArray(holes)) throw new OGError('InvalidParameter', call, 'holes must be a list of bodies');
-    const holeIds = holes.map((hole: unknown) => ogIdOf(hole, call, 'hole'));
-    return { kind, profile: ogIdOf(params['profile'], call, 'profile'), holes: holeIds, distance: params['distance'] };
-  }
-  if (kind === 'Sweep') {
-    const profile = ogIdOf(params['profile'], call, 'profile');
-    return { kind, profile, path: ogIdOf(params['path'], call, 'path'), caps: params['caps'] };
-  }
-  if (kind === 'Revolve') return { ...params, kind, profile: ogIdOf(params['profile'], call, 'profile') };
-  return { kind, ...params };
-}
-
 export function polylinePoints(params: Record<string, unknown>, call: string): Float64Array {
   const points = params['points'];
   if (!Array.isArray(points) || !points.every(isPoint)) {
@@ -172,11 +157,6 @@ function parsed(text: string): unknown {
   } catch {
     return undefined;
   }
-}
-
-function ogIdOf(value: unknown, call: string, role: string): string {
-  if (isFields(value) && isString(value['ogId'])) return value['ogId'];
-  throw new OGError('InvalidParameter', call, `${role} must be a body`);
 }
 
 export function isFields(value: unknown): value is Fields {
